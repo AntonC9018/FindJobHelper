@@ -1,0 +1,990 @@
+<!-- Five variants for longer Skills and Technologies lists, switchable via ?variant=, on a standalone throwaway CV-preview route. -->
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Prototype: CV skills and technologies layouts</title>
+    <style>
+        :root {
+            --accent: #0096ff;
+            --ink: #16191d;
+            --muted: #666d75;
+            --rule: #e2e5e8;
+            --prototype-bg: #11161d;
+            --prototype-panel: #181f28;
+            --prototype-border: #2b3542;
+            --prototype-text: #eef3f9;
+            --prototype-muted: #9ba9ba;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            background: var(--prototype-bg);
+        }
+
+        body {
+            min-height: 100vh;
+            margin: 0;
+            color: var(--prototype-text);
+            font-family: Inter, "Segoe UI", system-ui, sans-serif;
+        }
+
+        .prototype-shell {
+            display: grid;
+            grid-template-columns: minmax(270px, 330px) minmax(800px, 1fr);
+            gap: 34px;
+            align-items: start;
+            width: min(1240px, calc(100% - 48px));
+            margin: 0 auto;
+            padding: 32px 0 132px;
+        }
+
+        .prototype-context {
+            position: sticky;
+            top: 24px;
+            padding: 22px;
+            border: 1px solid var(--prototype-border);
+            border-radius: 14px;
+            background: var(--prototype-panel);
+            box-shadow: 0 18px 50px rgb(0 0 0 / 22%);
+        }
+
+        .prototype-eyebrow {
+            margin: 0 0 8px;
+            color: #6db6ff;
+            font-size: 11px;
+            font-weight: 750;
+            letter-spacing: 0.13em;
+            text-transform: uppercase;
+        }
+
+        .prototype-context h1 {
+            margin: 0;
+            font-size: 24px;
+            font-weight: 690;
+            letter-spacing: -0.025em;
+        }
+
+        .prototype-question {
+            margin: 11px 0 20px;
+            color: var(--prototype-muted);
+            font-size: 13px;
+            line-height: 1.55;
+        }
+
+        .prototype-state {
+            display: grid;
+            grid-template-columns: 88px minmax(0, 1fr);
+            gap: 9px 12px;
+            margin: 0;
+            padding: 17px 0;
+            border-block: 1px solid var(--prototype-border);
+            font-size: 12px;
+            line-height: 1.45;
+        }
+
+        .prototype-state dt {
+            color: var(--prototype-muted);
+        }
+
+        .prototype-state dd {
+            margin: 0;
+            color: var(--prototype-text);
+            font-weight: 570;
+        }
+
+        .prototype-notes {
+            margin-top: 18px;
+        }
+
+        .prototype-notes h2 {
+            margin: 0 0 9px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+        }
+
+        .prototype-notes p {
+            margin: 0 0 12px;
+            color: var(--prototype-muted);
+            font-size: 12px;
+            line-height: 1.55;
+        }
+
+        .prototype-notes .watchout {
+            margin-bottom: 0;
+            padding: 10px 11px;
+            border-left: 2px solid #ffbd66;
+            border-radius: 0 6px 6px 0;
+            background: rgb(255 189 102 / 7%);
+            color: #d9c8ae;
+        }
+
+        .prototype-data {
+            margin-top: 18px;
+            color: var(--prototype-muted);
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        .prototype-data strong {
+            color: var(--prototype-text);
+        }
+
+        .canvas {
+            min-width: 0;
+        }
+
+        .page-frame {
+            width: fit-content;
+            margin-inline: auto;
+            box-shadow: 0 26px 70px rgb(0 0 0 / 42%);
+        }
+
+        .cv-page {
+            position: relative;
+            width: 210mm;
+            height: 297mm;
+            overflow: hidden;
+            padding: 8mm 10mm 9mm;
+            background: #fff;
+            color: var(--ink);
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 9.25pt;
+            line-height: 1.31;
+        }
+
+        .identity {
+            text-align: center;
+        }
+
+        .identity h2 {
+            margin: 0;
+            color: #111418;
+            font-size: 22pt;
+            font-weight: 400;
+            letter-spacing: 0.018em;
+            line-height: 1.08;
+            text-transform: uppercase;
+        }
+
+        .identity .resume-word {
+            margin-left: 0.2em;
+        }
+
+        .identity p {
+            margin: 2px 0 0;
+            font-size: 9pt;
+        }
+
+        .cv-rule {
+            height: 1px;
+            margin-top: 6px;
+            background: var(--rule);
+        }
+
+        .meta-label,
+        .expertise-label {
+            color: #16191d;
+            font-weight: 700;
+        }
+
+        .link {
+            color: #155f91;
+        }
+
+        .keyword {
+            white-space: nowrap;
+        }
+
+        .section-title {
+            margin: 7px 0 6px;
+            color: var(--accent);
+            font-size: 12pt;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+            text-align: center;
+        }
+
+        .experience {
+            margin-top: 5px;
+        }
+
+        .event {
+            break-inside: avoid;
+            margin-bottom: 7px;
+        }
+
+        .event-heading {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 12px;
+            align-items: baseline;
+            padding-bottom: 3px;
+            border-bottom: 1px solid var(--rule);
+        }
+
+        .event-title {
+            font-weight: 700;
+        }
+
+        .event-place {
+            color: var(--muted);
+            font-weight: 400;
+        }
+
+        .event-date {
+            color: var(--accent);
+            font-size: 8.4pt;
+            white-space: nowrap;
+        }
+
+        .event ul {
+            margin: 5px 0 0;
+            padding-left: 16px;
+        }
+
+        .event li {
+            margin: 0 0 4px;
+            padding-left: 2px;
+        }
+
+        .event em {
+            color: #343a40;
+        }
+
+        .event strong {
+            font-weight: 700;
+        }
+
+        .page-footer {
+            position: absolute;
+            right: 10mm;
+            bottom: 4.2mm;
+            left: 10mm;
+            color: #8a9097;
+            font-size: 7.4pt;
+            text-align: center;
+        }
+
+        /* A — contact metadata first, then two independent full-width rows. */
+        .variant-a .contact-metadata {
+            display: grid;
+            grid-template-columns: 1fr 1.22fr 0.86fr;
+            gap: 2px 18px;
+            margin-top: 9px;
+            font-size: 8.15pt;
+        }
+
+        .variant-a .contact-metadata > div:nth-child(3n + 2) {
+            text-align: center;
+        }
+
+        .variant-a .contact-metadata > div:nth-child(3n) {
+            text-align: right;
+        }
+
+        .variant-a .keyword-stack {
+            display: grid;
+            gap: 4px;
+            margin-top: 7px;
+            font-size: 8.35pt;
+            line-height: 1.4;
+        }
+
+        .variant-a .keyword-row {
+            display: grid;
+            grid-template-columns: 25mm minmax(0, 1fr);
+            gap: 7px;
+        }
+
+        .variant-a .keyword-row .expertise-label {
+            text-align: right;
+        }
+
+        /* B — preserve the current 75/25 header and allow explicit continuation rows. */
+        .variant-b .wrapped-metadata {
+            display: grid;
+            grid-template-columns: minmax(0, 3fr) minmax(42mm, 1fr);
+            column-gap: 8mm;
+            margin-top: 9px;
+            font-size: 8.2pt;
+            line-height: 1.38;
+        }
+
+        .variant-b .wrapped-list,
+        .variant-b .wrapped-contact {
+            display: grid;
+            align-content: start;
+            gap: 3px;
+        }
+
+        .variant-b .wrapped-list-row {
+            display: grid;
+            grid-template-columns: 24mm minmax(0, 1fr);
+            gap: 5px;
+        }
+
+        .variant-b .wrapped-list-row.continuation .expertise-label {
+            visibility: hidden;
+        }
+
+        .variant-b .wrapped-list-row .expertise-label {
+            text-align: right;
+        }
+
+        .variant-b .wrapped-contact > div {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* C — move expertise out of the document header entirely. */
+        .variant-c .compact-contact,
+        .variant-d .compact-contact {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 3px 14px;
+            margin-top: 8px;
+            font-size: 8pt;
+        }
+
+        .variant-c .compact-contact span + span::before,
+        .variant-d .compact-contact span + span::before {
+            margin-right: 14px;
+            color: #a8adb3;
+            content: "·";
+        }
+
+        .variant-c .expertise-section {
+            margin: 8px 0 1px;
+        }
+
+        .variant-c .expertise-section .section-title {
+            margin-top: 0;
+        }
+
+        .variant-c .expertise-prose {
+            display: grid;
+            gap: 5px;
+            padding: 0 5mm;
+            font-size: 8.35pt;
+            line-height: 1.43;
+        }
+
+        .variant-c .expertise-prose p {
+            margin: 0;
+        }
+
+        /* D — a deliberately literal two-column table. */
+        .variant-d .expertise-table-wrap {
+            margin-top: 7px;
+        }
+
+        .variant-d .expertise-table-wrap .section-title {
+            margin-top: 0;
+        }
+
+        .variant-d .expertise-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-size: 7.9pt;
+        }
+
+        .variant-d .expertise-table th {
+            padding: 4px 7px;
+            background: #e3e5e7;
+            font-size: 8pt;
+            text-align: left;
+        }
+
+        .variant-d .expertise-table td {
+            padding: 3px 7px;
+            border-bottom: 1px solid #edf0f2;
+            vertical-align: top;
+        }
+
+        .variant-d .expertise-table tbody tr:nth-child(even) td {
+            background: #f3f4f5;
+        }
+
+        /* E — abandon the source split and group the same terms by concern. */
+        .variant-e .identity-contact {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 8mm;
+            align-items: end;
+        }
+
+        .variant-e .identity {
+            text-align: left;
+        }
+
+        .variant-e .identity h2 {
+            font-size: 19pt;
+        }
+
+        .variant-e .identity p {
+            margin-left: 1px;
+        }
+
+        .variant-e .contact-rail {
+            display: grid;
+            grid-template-columns: auto auto;
+            gap: 2px 12px;
+            font-size: 7.55pt;
+            text-align: right;
+        }
+
+        .variant-e .expertise-band {
+            display: grid;
+            grid-template-columns: 0.9fr 1.08fr 1.35fr 0.75fr;
+            gap: 10px;
+            margin: 8px -1mm 0;
+            padding: 7px 1mm 8px;
+            border-block: 1px solid #cddfea;
+            background: #f1f8fc;
+        }
+
+        .variant-e .expertise-group h3 {
+            margin: 0 0 4px;
+            color: #166998;
+            font-size: 7.6pt;
+            letter-spacing: 0.055em;
+            text-transform: uppercase;
+        }
+
+        .variant-e .expertise-group p {
+            margin: 0;
+            color: #25303a;
+            font-size: 7.4pt;
+            line-height: 1.38;
+        }
+
+        .prototype-switcher {
+            position: fixed;
+            z-index: 20;
+            right: 50%;
+            bottom: 24px;
+            display: grid;
+            grid-template-columns: 42px minmax(235px, auto) 42px;
+            align-items: center;
+            overflow: hidden;
+            border: 1px solid #425065;
+            border-radius: 999px;
+            background: #0b0e13;
+            color: #fff;
+            box-shadow: 0 14px 42px rgb(0 0 0 / 55%);
+            transform: translateX(50%);
+        }
+
+        .prototype-switcher button {
+            width: 42px;
+            height: 42px;
+            border: 0;
+            background: transparent;
+            color: #fff;
+            cursor: pointer;
+            font-size: 20px;
+        }
+
+        .prototype-switcher button:hover,
+        .prototype-switcher button:focus-visible {
+            outline: 0;
+            background: #263246;
+        }
+
+        .prototype-switcher-label {
+            padding: 0 15px;
+            font-size: 12px;
+            font-weight: 650;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .prototype-switcher-label small {
+            color: #8392a6;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        @media (max-width: 1170px) {
+            .prototype-shell {
+                grid-template-columns: 1fr;
+                width: fit-content;
+                max-width: calc(100% - 32px);
+            }
+
+            .prototype-context {
+                position: static;
+                width: min(210mm, 100%);
+            }
+        }
+
+        @media print {
+            html,
+            body {
+                background: #fff;
+            }
+
+            .prototype-shell {
+                display: block;
+                width: auto;
+                margin: 0;
+                padding: 0;
+            }
+
+            .prototype-context,
+            .prototype-switcher {
+                display: none !important;
+            }
+
+            .page-frame {
+                box-shadow: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="prototype-shell">
+        <aside class="prototype-context" aria-label="Prototype state">
+            <p class="prototype-eyebrow">Throwaway layout prototype</p>
+            <h1>Longer expertise lists</h1>
+            <p class="prototype-question">
+                How should a CV accommodate substantially longer Skills and Technologies lists without
+                making the identity header feel like a wall of keywords?
+            </p>
+
+            <dl class="prototype-state">
+                <dt>Variant</dt>
+                <dd id="state-variant">—</dd>
+                <dt>Structure</dt>
+                <dd id="state-structure">—</dd>
+                <dt>Footprint</dt>
+                <dd id="state-footprint">—</dd>
+                <dt>Keywords</dt>
+                <dd id="state-keywords">—</dd>
+                <dt>Share URL</dt>
+                <dd id="state-url">—</dd>
+            </dl>
+
+            <section class="prototype-notes">
+                <h2>What this tests</h2>
+                <p id="state-benefit">—</p>
+                <p class="watchout" id="state-watchout">—</p>
+            </section>
+
+            <p class="prototype-data">
+                <strong>Fixed stress case:</strong> 9 skills + 18 technologies. Every variant renders all 27
+                terms; only their hierarchy and placement change.
+            </p>
+        </aside>
+
+        <main class="canvas">
+            <div class="page-frame">
+                <article id="cv-page" class="cv-page" aria-label="A4 CV layout preview"></article>
+            </div>
+        </main>
+    </div>
+
+    <nav id="prototype-switcher" class="prototype-switcher" aria-label="Prototype variant switcher">
+        <button id="previous-variant" type="button" aria-label="Previous variant">←</button>
+        <div id="switcher-label" class="prototype-switcher-label" aria-live="polite">—</div>
+        <button id="next-variant" type="button" aria-label="Next variant">→</button>
+    </nav>
+
+    <script>
+        const skills = [
+            "Full-Stack Development",
+            "API Design",
+            "Distributed Systems",
+            "Performance Optimization",
+            "Automated Testing",
+            "Cloud Development",
+            "AI-Assisted Development",
+            "Debugging",
+            "System Design",
+        ];
+
+        const technologies = [
+            "C#",
+            ".NET",
+            "ASP.NET Core",
+            "Entity Framework Core",
+            "SQL Server",
+            "PostgreSQL",
+            "GraphQL",
+            "HotChocolate",
+            "Redis",
+            "RabbitMQ",
+            "Azure",
+            "AWS",
+            "TypeScript",
+            "React",
+            "Tailwind CSS",
+            "Docker",
+            "Kubernetes",
+            "GitHub Actions",
+        ];
+
+        const expectedKeywordCount = skills.length + technologies.length;
+
+        function keyword(value) {
+            return `<span class="keyword" data-keyword="${value}">${value}</span>`;
+        }
+
+        function joined(values) {
+            return values.map(keyword).join(", ");
+        }
+
+        function identity() {
+            return `
+                <header class="identity">
+                    <h2>Curmanschii Anton <span class="resume-word">Resume</span></h2>
+                    <p>Software Developer</p>
+                </header>`;
+        }
+
+        function commonExperienceBody() {
+            return `
+                <section class="experience">
+                    <h2 class="section-title">Work Experience</h2>
+
+                    <article class="event">
+                        <div class="event-heading">
+                            <div><span class="event-title">University Lecturer</span> <span class="event-place">— Moldova State University</span></div>
+                            <span class="event-date">09.2023 – current</span>
+                        </div>
+                        <ul>
+                            <li>Built a <strong>schedule parser and generator</strong> using <em>.NET</em> that turns changing Word and Excel timetables into personalized schedules in roughly 2 seconds.</li>
+                            <li>Built a <strong>registry synchronization engine</strong> for CSV, Excel, Moodle, and online schedules, eliminating repetitive manual entry across 7 groups.</li>
+                            <li>Teach <em>C++, C#, data structures, algorithms, and design patterns</em> in Romanian and Russian; created 3 courses with labs and 100+ video lectures.</li>
+                        </ul>
+                    </article>
+
+                    <article class="event">
+                        <div class="event-heading">
+                            <div><span class="event-title">.NET Backend Developer</span> <span class="event-place">— Novyos</span></div>
+                            <span class="event-date">07.2024 – 12.2024</span>
+                        </div>
+                        <ul>
+                            <li>As sole backend developer, built a modular <em>ASP.NET Core</em> <strong>MVP in 2 months</strong> for users, roles, campaigns, beacons, and real-time coupon delivery.</li>
+                            <li>Diagnosed a <strong>MySQL transaction-safety edge case</strong> that explained inconsistent EF Core and linq2db behavior around DDL and temporary-table cleanup.</li>
+                            <li>Centralized API response and error shapes, producing consistent <em>OpenAPI</em> schemas for typed frontend handling.</li>
+                        </ul>
+                    </article>
+
+                    <article class="event">
+                        <div class="event-heading">
+                            <div><span class="event-title">.NET Developer</span> <span class="event-place">— ISD</span></div>
+                            <span class="event-date">08.2022 – 05.2024</span>
+                        </div>
+                        <ul>
+                            <li>Applied a custom <em>Roslyn</em> analyzer and code fix to approximately 300 endpoints, standardizing response annotations and OpenAPI output.</li>
+                            <li>Designed data-preserving SQL for approximately 20 <em>EF Core</em> migrations across production databases.</li>
+                            <li>Built reusable collection validators that batch ownership checks and prevent repeated database round trips.</li>
+                        </ul>
+                    </article>
+                </section>
+
+                <section class="experience">
+                    <h2 class="section-title">Personal Projects</h2>
+                    <article class="event">
+                        <div class="event-heading">
+                            <div><span class="event-title">FindJobHelper CV Generator</span> <span class="event-place">— Personal</span></div>
+                            <span class="event-date">2025 – current</span>
+                        </div>
+                        <ul>
+                            <li>Built a reusable CV generation pipeline with measured LaTeX layout, configurable search, and a local application-management web UI.</li>
+                        </ul>
+                    </article>
+                </section>
+
+                <div class="page-footer">github.com/AntonC9018 · linkedin.com/in/anton-curmanschii-647232161</div>`;
+        }
+
+        function contactMetadataGrid() {
+            return `
+                <div class="contact-metadata">
+                    <div><span class="meta-label">Location:</span> Chișinău, Moldova</div>
+                    <div><span class="meta-label">Email:</span> anton.curm@gmail.com</div>
+                    <div><span class="meta-label">Phone:</span> +37•••••••••</div>
+                    <div><span class="meta-label">GitHub:</span> <span class="link">AntonC9018</span></div>
+                    <div><span class="meta-label">LinkedIn:</span> <span class="link">anton-curmanschii</span></div>
+                    <div></div>
+                </div>`;
+        }
+
+        function compactContact() {
+            return `
+                <div class="compact-contact">
+                    <span>Chișinău, Moldova</span>
+                    <span>anton.curm@gmail.com</span>
+                    <span>+37•••••••••</span>
+                    <span class="link">github.com/AntonC9018</span>
+                    <span class="link">linkedin.com/in/anton-curmanschii</span>
+                </div>`;
+        }
+
+        function renderVariantA() {
+            return `
+                ${identity()}
+                ${contactMetadataGrid()}
+                <div class="cv-rule"></div>
+                <section class="keyword-stack" data-layout-end>
+                    <div class="keyword-row">
+                        <span class="expertise-label">Skills:</span>
+                        <span>${joined(skills)}</span>
+                    </div>
+                    <div class="keyword-row">
+                        <span class="expertise-label">Technologies:</span>
+                        <span>${joined(technologies)}</span>
+                    </div>
+                </section>
+                ${commonExperienceBody()}`;
+        }
+
+        function renderVariantB() {
+            const skillRows = [skills.slice(0, 4), skills.slice(4)];
+            const technologyRows = [
+                technologies.slice(0, 6),
+                technologies.slice(6, 12),
+                technologies.slice(12),
+            ];
+            return `
+                ${identity()}
+                <section class="wrapped-metadata" data-layout-end>
+                    <div class="wrapped-list">
+                        <div class="wrapped-list-row">
+                            <span class="expertise-label">Skills:</span>
+                            <span>${joined(skillRows[0])}</span>
+                        </div>
+                        <div class="wrapped-list-row continuation">
+                            <span class="expertise-label">Skills:</span>
+                            <span>${joined(skillRows[1])}</span>
+                        </div>
+                        <div class="wrapped-list-row">
+                            <span class="expertise-label">Technologies:</span>
+                            <span>${joined(technologyRows[0])}</span>
+                        </div>
+                        <div class="wrapped-list-row continuation">
+                            <span class="expertise-label">Technologies:</span>
+                            <span>${joined(technologyRows[1])}</span>
+                        </div>
+                        <div class="wrapped-list-row continuation">
+                            <span class="expertise-label">Technologies:</span>
+                            <span>${joined(technologyRows[2])}</span>
+                        </div>
+                    </div>
+                    <div class="wrapped-contact">
+                        <div><span class="meta-label">Location:</span> Chișinău, Moldova</div>
+                        <div><span class="meta-label">Email:</span> anton.curm@gmail.com</div>
+                        <div><span class="meta-label">Phone:</span> +37•••••••••</div>
+                        <div><span class="meta-label">GitHub:</span> <span class="link">AntonC9018</span></div>
+                        <div><span class="meta-label">LinkedIn:</span> <span class="link">anton-curmanschii</span></div>
+                    </div>
+                </section>
+                <div class="cv-rule"></div>
+                ${commonExperienceBody()}`;
+        }
+
+        function renderVariantC() {
+            return `
+                ${identity()}
+                ${compactContact()}
+                <div class="cv-rule"></div>
+                <section class="expertise-section" data-layout-end>
+                    <h2 class="section-title">Core Expertise</h2>
+                    <div class="expertise-prose">
+                        <p><span class="expertise-label">Skills:</span> ${joined(skills)}</p>
+                        <p><span class="expertise-label">Technologies:</span> ${joined(technologies)}</p>
+                    </div>
+                </section>
+                ${commonExperienceBody()}`;
+        }
+
+        function renderVariantD() {
+            const rows = skills.map((skill, index) => {
+                const firstTechnology = technologies[index * 2];
+                const secondTechnology = technologies[index * 2 + 1];
+                return `
+                    <tr>
+                        <td>${keyword(skill)}</td>
+                        <td>${keyword(firstTechnology)} · ${keyword(secondTechnology)}</td>
+                    </tr>`;
+            }).join("");
+            return `
+                ${identity()}
+                ${compactContact()}
+                <div class="cv-rule"></div>
+                <section class="expertise-table-wrap" data-layout-end>
+                    <h2 class="section-title">Skills &amp; Technologies</h2>
+                    <table class="expertise-table">
+                        <thead><tr><th>Skills</th><th>Technologies</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </section>
+                ${commonExperienceBody()}`;
+        }
+
+        function renderVariantE() {
+            const groups = [
+                {
+                    name: "Engineering practice",
+                    values: [skills[3], skills[4], skills[6], skills[7], skills[8]],
+                },
+                {
+                    name: "Application delivery",
+                    values: [skills[0], skills[1], skills[2], skills[5], technologies[12], technologies[13], technologies[14]],
+                },
+                {
+                    name: "Backend & data",
+                    values: technologies.slice(0, 10),
+                },
+                {
+                    name: "Platform",
+                    values: technologies.slice(10, 12).concat(technologies.slice(15)),
+                },
+            ];
+            return `
+                <div class="identity-contact">
+                    ${identity()}
+                    <div class="contact-rail">
+                        <span>Chișinău, Moldova</span><span>+37•••••••••</span>
+                        <span>anton.curm@gmail.com</span><span class="link">GitHub · LinkedIn</span>
+                    </div>
+                </div>
+                <section class="expertise-band" data-layout-end>
+                    ${groups.map(group => `
+                        <div class="expertise-group">
+                            <h3>${group.name}</h3>
+                            <p>${joined(group.values)}</p>
+                        </div>`).join("")}
+                </section>
+                ${commonExperienceBody()}`;
+        }
+
+        const variants = [
+            {
+                key: "A",
+                name: "Below the header",
+                structure: "Contact header → full-width list rows",
+                benefit: "Keeps contact metadata compact and gives both lists the entire text width. Wrapping is predictable and the current Skills/Technologies distinction remains explicit.",
+                watchout: "The header still grows with every keyword; at very large counts it delays Work Experience without creating a true content section.",
+                render: renderVariantA,
+            },
+            {
+                key: "B",
+                name: "Wrapped metadata rows",
+                structure: "75/25 metadata table with continuation rows",
+                benefit: "Changes the current template the least. Continuation rows make long lists legal while contact details retain their familiar right-hand lane.",
+                watchout: "The two lanes have unrelated rhythm. A long left side creates blank space under the right side and the dense header is harder to scan.",
+                render: renderVariantB,
+            },
+            {
+                key: "C",
+                name: "Dedicated expertise section",
+                structure: "Compact contact header → named section",
+                benefit: "Makes expertise a first-class CV section, gives it stable full-width wrapping, and separates identity/contact information from job-specific keywords.",
+                watchout: "A full section heading adds vertical chrome; it may feel oversized when a particular application has only a few terms.",
+                render: renderVariantC,
+            },
+            {
+                key: "D",
+                name: "Two-column table",
+                structure: "Compact contact header → paired table rows",
+                benefit: "Very easy to skim and visually balanced. Individual terms have clear boundaries, which helps when the lists become long.",
+                watchout: "The rows imply relationships between horizontally paired items even when none exist, and this is the most vertically expensive option.",
+                render: renderVariantD,
+            },
+            {
+                key: "E",
+                name: "Grouped expertise band",
+                structure: "Four concern-based columns, no Skills/Tech split",
+                benefit: "Uses semantic groups recruiters can scan quickly and turns a flat keyword inventory into a compact story about engineering range.",
+                watchout: "Requires classification data or layout-time curation; changing the current Skills/Technologies model is a larger product decision.",
+                render: renderVariantE,
+            },
+        ];
+
+        const page = document.getElementById("cv-page");
+        const switcher = document.getElementById("prototype-switcher");
+        const localHosts = new Set(["", "localhost", "127.0.0.1", "0.0.0.0", "::1"]);
+        switcher.hidden = !localHosts.has(window.location.hostname);
+
+        function currentVariant() {
+            const requested = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
+            return variants.find(variant => variant.key === requested) ?? variants[0];
+        }
+
+        function selectVariant(key) {
+            const variant = variants.find(candidate => candidate.key === key) ?? variants[0];
+            const url = new URL(window.location.href);
+            url.searchParams.set("variant", variant.key);
+            window.history.replaceState({ variant: variant.key }, "", url);
+            render(variant);
+        }
+
+        function render(variant) {
+            page.className = `cv-page variant-${variant.key.toLowerCase()}`;
+            page.innerHTML = variant.render();
+
+            const renderedKeywords = [...page.querySelectorAll("[data-keyword]")];
+            const uniqueKeywords = new Set(renderedKeywords.map(node => node.dataset.keyword));
+            const marker = page.querySelector("[data-layout-end]");
+            const pageBox = page.getBoundingClientRect();
+            const markerBox = marker.getBoundingClientRect();
+            const millimetresPerPixel = 210 / pageBox.width;
+            const footprint = (markerBox.bottom - pageBox.top) * millimetresPerPixel;
+
+            document.getElementById("state-variant").textContent = `${variant.key} — ${variant.name}`;
+            document.getElementById("state-structure").textContent = variant.structure;
+            document.getElementById("state-footprint").textContent = `${footprint.toFixed(1)} mm from page top`;
+            document.getElementById("state-keywords").textContent = `${uniqueKeywords.size}/${expectedKeywordCount} unique terms rendered`;
+            document.getElementById("state-url").textContent = `?variant=${variant.key}`;
+            document.getElementById("state-benefit").textContent = variant.benefit;
+            document.getElementById("state-watchout").textContent = variant.watchout;
+            document.getElementById("switcher-label").innerHTML = `<small>Prototype</small><br>${variant.key} · ${variant.name}`;
+        }
+
+        function cycle(direction) {
+            const selected = currentVariant();
+            const currentIndex = variants.findIndex(variant => variant.key === selected.key);
+            const nextIndex = (currentIndex + direction + variants.length) % variants.length;
+            selectVariant(variants[nextIndex].key);
+        }
+
+        document.getElementById("previous-variant").addEventListener("click", () => cycle(-1));
+        document.getElementById("next-variant").addEventListener("click", () => cycle(1));
+
+        window.addEventListener("keydown", event => {
+            const target = event.target;
+            const isEditable = target instanceof HTMLElement
+                && (target.matches("input, textarea") || target.isContentEditable);
+            if (isEditable) {
+                return;
+            }
+            if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                cycle(-1);
+            }
+            if (event.key === "ArrowRight") {
+                event.preventDefault();
+                cycle(1);
+            }
+        });
+
+        window.addEventListener("popstate", () => render(currentVariant()));
+        selectVariant(currentVariant().key);
+    </script>
+</body>
+</html>
