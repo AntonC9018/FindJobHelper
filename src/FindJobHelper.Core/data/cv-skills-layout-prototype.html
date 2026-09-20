@@ -274,28 +274,21 @@
 
         /* A — contact metadata first, then two independent full-width rows. */
         .variant-a .contact-metadata {
-            display: grid;
-            grid-template-columns: 1fr 1.22fr 0.86fr;
-            gap: 2px 18px;
+            width: 100%;
             margin-top: 9px;
+            border-collapse: collapse;
+            table-layout: auto;
             font-size: 8.15pt;
         }
 
-        .variant-a .contact-metadata > div:nth-child(3n + 2) {
-            text-align: center;
+        .variant-a .contact-metadata td {
+            padding: 1px 14px 1px 0;
+            text-align: left;
+            white-space: nowrap;
         }
 
-        .variant-a .contact-metadata > div:nth-child(3n) {
-            text-align: right;
-        }
-
-        .variant-a .contact-metadata .github-link {
-            grid-column: 1;
-        }
-
-        .variant-a .contact-metadata .linkedin-link {
-            grid-column: 2 / 4;
-            text-align: right;
+        .variant-a .contact-metadata td:last-child {
+            padding-right: 0;
         }
 
         .variant-a .keyword-stack {
@@ -723,13 +716,20 @@
 
         function contactMetadataGrid() {
             return `
-                <div class="contact-metadata">
-                    <div><span class="meta-label">Location:</span> Chișinău, Moldova</div>
-                    <div><span class="meta-label">Email:</span> anton.curm@gmail.com</div>
-                    <div><span class="meta-label">Phone:</span> +37•••••••••</div>
-                    <div class="github-link"><span class="meta-label">GitHub:</span> <span class="link">https://github.com/AntonC9018</span></div>
-                    <div class="linkedin-link"><span class="meta-label">LinkedIn:</span> <span class="link">https://www.linkedin.com/in/anton-curmanschii-647232161</span></div>
-                </div>`;
+                <table class="contact-metadata">
+                    <tbody>
+                        <tr>
+                            <td><span class="meta-label">Location:</span> Chișinău, Moldova</td>
+                            <td><span class="meta-label">Email:</span> anton.curm@gmail.com</td>
+                            <td><span class="meta-label">Phone:</span> +37•••••••••</td>
+                        </tr>
+                        <tr>
+                            <td><span class="meta-label">GitHub:</span> <span class="link">https://github.com/AntonC9018</span></td>
+                            <td><span class="meta-label">LinkedIn:</span> <span class="link">https://www.linkedin.com/in/anton-curmanschii-647232161</span></td>
+                            <td></td>
+                        </tr>
+                    </tbody>
+                </table>`;
         }
 
         function compactContact() {
