@@ -1,4 +1,4 @@
-<!-- Five variants for longer Skills and Technologies lists, switchable via ?variant=, on a standalone throwaway CV-preview route. -->
+<!-- Five variants for longer Skills and Technologies lists, switchable via ?variant=, on a standalone throwaway CV-preview route. Verdict: A, retaining fully spelled-out header links. -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -286,6 +286,15 @@
         }
 
         .variant-a .contact-metadata > div:nth-child(3n) {
+            text-align: right;
+        }
+
+        .variant-a .contact-metadata .github-link {
+            grid-column: 1;
+        }
+
+        .variant-a .contact-metadata .linkedin-link {
+            grid-column: 2 / 4;
             text-align: right;
         }
 
@@ -718,9 +727,8 @@
                     <div><span class="meta-label">Location:</span> Chișinău, Moldova</div>
                     <div><span class="meta-label">Email:</span> anton.curm@gmail.com</div>
                     <div><span class="meta-label">Phone:</span> +37•••••••••</div>
-                    <div><span class="meta-label">GitHub:</span> <span class="link">AntonC9018</span></div>
-                    <div><span class="meta-label">LinkedIn:</span> <span class="link">anton-curmanschii</span></div>
-                    <div></div>
+                    <div class="github-link"><span class="meta-label">GitHub:</span> <span class="link">https://github.com/AntonC9018</span></div>
+                    <div class="linkedin-link"><span class="meta-label">LinkedIn:</span> <span class="link">https://www.linkedin.com/in/anton-curmanschii-647232161</span></div>
                 </div>`;
         }
 
