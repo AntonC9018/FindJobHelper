@@ -146,6 +146,131 @@ public sealed class FolderOpenerTests
     }
 
     [Fact]
+    public void OpenFolder_UnderWsl_WhenInteropIsDownAndXdgOpenExitsNonZero_ReportsInteropRemediation()
+    {
+        if (!File.Exists("/bin/sh"))
+        {
+            return;
+        }
+
+        const string explorerFailure = "Exec format error";
+        var started = new List<ProcessStartInfo>();
+        var opener = new FolderOpener(
+            DesktopEnvironment.Wsl,
+            startProcess: info =>
+            {
+                started.Add(info);
+                if (info.FileName == "explorer.exe")
+                {
+                    throw new Win32Exception(8, explorerFailure);
+                }
+
+                return StartExitProcess(3);
+            },
+            resolveWindowsPath: _ => @"\\wsl.localhost\Ubuntu\tmp");
+
+        var failure = Assert.Throws<InvalidOperationException>(() => opener.OpenFolder("/tmp"));
+
+        Assert.Equal(2, started.Count);
+        Assert.Contains("wsl --shutdown", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(explorerFailure, failure.Message, StringComparison.Ordinal);
+        Assert.Contains("exit code 3", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OpenFolder_OnPlainLinux_WhenXdgOpenExitsNonZero_ThrowsInsteadOfSilentlySucceeding()
+    {
+        if (!File.Exists("/bin/sh"))
+        {
+            return;
+        }
+
+        var opener = new FolderOpener(
+            DesktopEnvironment.Linux,
+            startProcess: _ => StartExitProcess(3));
+
+        var failure = Assert.Throws<InvalidOperationException>(() => opener.OpenFolder("/tmp"));
+
+        Assert.Contains("xdg-open", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("exit code 3", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("wsl --shutdown", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OpenFolder_UnderWsl_WhenInteropIsDownButXdgOpenSucceeds_ReturnsNormally()
+    {
+        if (!File.Exists("/bin/true"))
+        {
+            return;
+        }
+
+        var started = new List<ProcessStartInfo>();
+        var opener = new FolderOpener(
+            DesktopEnvironment.Wsl,
+            startProcess: info =>
+            {
+                started.Add(info);
+                if (info.FileName == "explorer.exe")
+                {
+                    throw new Win32Exception(8, "Exec format error");
+                }
+
+                return Process.Start(new ProcessStartInfo
+                {
+                    FileName = "/bin/true",
+                    UseShellExecute = false,
+                });
+            },
+            resolveWindowsPath: _ => @"\\wsl.localhost\Ubuntu\tmp");
+
+        opener.OpenFolder("/tmp");
+
+        Assert.Equal(2, started.Count);
+        Assert.Equal("explorer.exe", started[0].FileName);
+        Assert.Equal("xdg-open", started[1].FileName);
+    }
+
+    [Fact]
+    public void OpenFolder_UnderWsl_WhenExplorerFailsWithANonWin32Error_FallsBackToXdgOpen()
+    {
+        var started = new List<ProcessStartInfo>();
+        var opener = new FolderOpener(
+            DesktopEnvironment.Wsl,
+            startProcess: info =>
+            {
+                started.Add(info);
+                if (info.FileName == "explorer.exe")
+                {
+                    throw new InvalidOperationException("boom");
+                }
+
+                return null;
+            },
+            resolveWindowsPath: _ => @"\\wsl.localhost\Ubuntu\tmp");
+
+        opener.OpenFolder("/tmp");
+
+        Assert.Equal(2, started.Count);
+        Assert.Equal("explorer.exe", started[0].FileName);
+        Assert.Equal("xdg-open", started[1].FileName);
+    }
+
+    [Theory]
+    [InlineData(@"\\wsl.localhost\Ubuntu\tmp", new[] { @"\\wsl.localhost\Ubuntu\tmp" }, null)]
+    [InlineData("stale", new[] { "live-newest", "live-older" }, "live-newest")]
+    [InlineData(null, new[] { "live-newest", "live-older" }, "live-newest")]
+    [InlineData("   ", new[] { "live" }, "live")]
+    [InlineData("stale", new string[0], null)]
+    [InlineData(null, new string[0], null)]
+    public void PickInteropReplacement_KeepsLiveSocketsAndSwitchesAwayFromStaleOnes(
+        string? current,
+        string[] newestFirstCandidates,
+        string? expected)
+    {
+        Assert.Equal(expected, FolderOpener.PickInteropReplacement(current, newestFirstCandidates));
+    }
+
+    [Fact]
     public void TryConvertToWindowsPath_WithoutWslDistroName_ReturnsNullWithoutStartingWslpath()
     {
         var started = new List<ProcessStartInfo>();
@@ -207,5 +332,18 @@ public sealed class FolderOpenerTests
     {
         started.Add(info);
         return null;
+    }
+
+    /// <summary>Stands in for xdg-open with a real process that exits with the given code.</summary>
+    private static Process StartExitProcess(int exitCode)
+    {
+        var process = Process.Start(new ProcessStartInfo
+        {
+            FileName = "/bin/sh",
+            ArgumentList = { "-c", $"exit {exitCode}" },
+            UseShellExecute = false,
+        });
+        Assert.NotNull(process);
+        return process;
     }
 }
