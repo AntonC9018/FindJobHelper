@@ -87,8 +87,13 @@ the user presses Refresh. Agents writing folders must keep to this vocabulary:
 - `generated` — the CV was generated into the folder.
 - `sent` — the application was submitted (email, website form, LinkedIn).
 - `followed-up` — the user has texted the recruiter on LinkedIn about it.
-- `n/a (<reason>)` — the position can't be applied to (closed, location, ...).
-- `other (<reason>)` — anything else.
+- `interview` — the process reached an interview.
+- `rejection` — the application was turned down.
+- `closed` — the position closed without the user getting it.
+- `n/a (<reason>)` — the position can't be applied to at all (location,
+  company policy, ...). A closed or rejected position is not `n/a`; use
+  `closed` or `rejection`.
+- `other (<reason>)` — anything else; keep the old free text as the reason.
 
 - Create new folders with state `added` (an empty state also shows as added).
 - After you generate the CV for a folder, you may set its state to `generated`.

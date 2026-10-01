@@ -1,8 +1,24 @@
+const STATE_ORDER = [
+    "all",
+    "added",
+    "generated",
+    "sent",
+    "followed-up",
+    "interview",
+    "rejection",
+    "closed",
+    "n/a",
+    "other",
+];
+
 const STATE_LABELS = {
     "added": "added",
     "generated": "generated",
     "sent": "sent",
     "followed-up": "followed-up",
+    "interview": "interview",
+    "rejection": "rejection",
+    "closed": "closed",
     "n/a": "N/A",
     "other": "other",
 };
@@ -175,8 +191,7 @@ function renderStateFilters() {
     }
     const container = el("state-filters");
     container.innerHTML = "";
-    const states = ["all", "added", "generated", "sent", "followed-up", "n/a", "other"];
-    for (const state of states) {
+    for (const state of STATE_ORDER) {
         if (!(state in counts)) continue;
         const chip = document.createElement("button");
         chip.className = `chip ${app.filter === state ? "active" : ""}`;

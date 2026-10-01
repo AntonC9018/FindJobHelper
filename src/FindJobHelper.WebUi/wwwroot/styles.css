@@ -11,6 +11,9 @@
     --generated: #4c8dff;
     --sent: #e0a437;
     --followed-up: #46c07a;
+    --interview: #35b6c4;
+    --rejection: #e05252;
+    --closed: #5b6472;
     --na: #5b6472;
     --other: #b07de0;
     --danger: #e05252;
@@ -197,6 +200,9 @@ a:hover { text-decoration: underline; }
 .badge.generated { background: var(--generated); color: #fff; }
 .badge.sent { background: var(--sent); }
 .badge.followed-up { background: var(--followed-up); }
+.badge.interview { background: var(--interview); }
+.badge.rejection { background: var(--rejection); }
+.badge.closed { background: var(--closed); color: #cfd6e0; }
 .badge.n-a { background: var(--na); color: #cfd6e0; }
 .badge.other { background: var(--other); }
 

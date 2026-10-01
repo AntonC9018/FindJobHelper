@@ -672,6 +672,21 @@ public sealed class ApplicationIngestion
             return "followed-up";
         }
 
+        if (state == ApplicationState.Interview)
+        {
+            return "interview";
+        }
+
+        if (state == ApplicationState.Rejection)
+        {
+            return "rejection";
+        }
+
+        if (state == ApplicationState.Closed)
+        {
+            return "closed";
+        }
+
         return "state_changed";
     }
 

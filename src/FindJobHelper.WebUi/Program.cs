@@ -98,9 +98,10 @@ app.MapPut("/api/applications/state", async (
 {
     if (!ApplicationStateExtensions.TryParseWireName(request.State, out var state))
     {
+        var knownStates = string.Join(", ", ApplicationStateExtensions.AllWireNames);
         return Results.BadRequest(new
         {
-            error = "Unknown state. Use one of: added, generated, sent, followed-up, n/a, other.",
+            error = $"Unknown state. Use one of: {knownStates}.",
         });
     }
 

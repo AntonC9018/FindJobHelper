@@ -98,6 +98,19 @@ public sealed record FolderWriteBatch(
 /// </summary>
 public sealed class JobStore : IDisposable
 {
+    /// <summary>
+    /// Bumped whenever the <c>applications</c> CHECK constraint changes, so an
+    /// existing <c>jobs.db</c> gets rebuilt rather than rejecting the new
+    /// states on insert. The rebuild is the documented sqlite table-rebuild
+    /// dance (create, copy, drop, rename) because sqlite has no ALTER for
+    /// constraints.
+    /// </summary>
+    private const int SchemaVersion = 2;
+
+    private const string ApplicationsTable = "applications";
+
+    private const string EventsTable = "application_events";
+
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS applications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,7 +121,7 @@ public sealed class JobStore : IDisposable
             company_url TEXT NULL,
             job_url TEXT NULL,
             state TEXT NOT NULL DEFAULT 'added'
-                CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'n/a', 'other')),
+                CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'n/a', 'other')),
             state_note TEXT NULL,
             created_at TEXT NOT NULL,
             recruiter_id INTEGER NULL REFERENCES recruiters (id) ON DELETE SET NULL
@@ -128,7 +141,7 @@ public sealed class JobStore : IDisposable
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             application_id INTEGER NOT NULL REFERENCES applications (id) ON DELETE CASCADE,
             type TEXT NOT NULL
-                CHECK (type IN ('added', 'generated', 'sent', 'followed-up', 'state_changed', 'note', 'recruiter_updated')),
+                CHECK (type IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'state_changed', 'note', 'recruiter_updated')),
             occurred_at TEXT NOT NULL,
             note TEXT NULL,
             payload TEXT NULL
@@ -182,8 +195,140 @@ public sealed class JobStore : IDisposable
         }
 
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
+        await RebuildTablesForOlderSchemaAsync(connection, cancellationToken);
         using var command = connection.CreateCommand();
         command.CommandText = Schema;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await SetUserVersionAsync(connection, SchemaVersion, cancellationToken);
+    }
+
+    /// <summary>
+    /// A <c>jobs.db</c> written before the current CHECK constraints keeps the
+    /// old ones, because <c>CREATE TABLE IF NOT EXISTS</c> never redefines an
+    /// existing table. Without this the first write of a newly added state or
+    /// event type fails the constraint, so an older db has its tables rebuilt
+    /// by copying their rows into fresh tables with the current definitions. A
+    /// brand-new db has user_version 0 and no tables, and is left to
+    /// <see cref="Schema"/>.
+    /// </summary>
+    private static async Task RebuildTablesForOlderSchemaAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var userVersion = await ReadUserVersionAsync(connection, cancellationToken);
+        if (userVersion == SchemaVersion)
+        {
+            return;
+        }
+
+        if (await TableExistsAsync(connection, EventsTable, cancellationToken))
+        {
+            await RebuildApplicationEventsAsync(connection, cancellationToken);
+        }
+
+        if (await TableExistsAsync(connection, ApplicationsTable, cancellationToken))
+        {
+            await RebuildApplicationsAsync(connection, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds <c>applications</c> in place, keeping ids so the event log and
+    /// the folder-key lookups stay valid. Foreign keys are off for the swap:
+    /// dropping the old table would otherwise cascade-delete every event row
+    /// that references it.
+    /// </summary>
+    private static async Task RebuildApplicationsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        const string rebuild = """
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE applications_rebuilt (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                folder TEXT NOT NULL UNIQUE,
+                nr TEXT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                company TEXT NOT NULL DEFAULT '',
+                company_url TEXT NULL,
+                job_url TEXT NULL,
+                state TEXT NOT NULL DEFAULT 'added'
+                    CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'n/a', 'other')),
+                state_note TEXT NULL,
+                created_at TEXT NOT NULL,
+                recruiter_id INTEGER NULL REFERENCES recruiters (id) ON DELETE SET NULL
+            );
+            INSERT INTO applications_rebuilt (id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id)
+                SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications;
+            DROP TABLE applications;
+            ALTER TABLE applications_rebuilt RENAME TO applications;
+            PRAGMA foreign_keys = ON;
+            """;
+        using var command = connection.CreateCommand();
+        command.CommandText = rebuild;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Rebuilds <c>application_events</c> the same way. Its index is recreated
+    /// by <see cref="Schema"/> after the swap, because dropping the old table
+    /// takes the index with it.
+    /// </summary>
+    private static async Task RebuildApplicationEventsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        const string rebuild = """
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE application_events_rebuilt (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                application_id INTEGER NOT NULL REFERENCES applications (id) ON DELETE CASCADE,
+                type TEXT NOT NULL
+                    CHECK (type IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'state_changed', 'note', 'recruiter_updated')),
+                occurred_at TEXT NOT NULL,
+                note TEXT NULL,
+                payload TEXT NULL
+            );
+            INSERT INTO application_events_rebuilt (id, application_id, type, occurred_at, note, payload)
+                SELECT id, application_id, type, occurred_at, note, payload FROM application_events;
+            DROP TABLE application_events;
+            ALTER TABLE application_events_rebuilt RENAME TO application_events;
+            PRAGMA foreign_keys = ON;
+            """;
+        using var command = connection.CreateCommand();
+        command.CommandText = rebuild;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task<bool> TableExistsAsync(
+        SqliteConnection connection,
+        string tableName,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name;";
+        AddParameter(command, "$name", tableName);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is not null;
+    }
+
+    private static async Task<int> ReadUserVersionAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return Convert.ToInt32(result, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task SetUserVersionAsync(
+        SqliteConnection connection,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA user_version = {version};";
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

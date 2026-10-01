@@ -23,7 +23,8 @@ public sealed record RecruiterMetadata(
 /// context freely. Key aliases accept the obvious snake_case/camelCase
 /// variants; <see cref="State"/> is always a canonical wire name
 /// (<c>added</c>, <c>generated</c>, <c>sent</c>, <c>followed-up</c>,
-/// <c>n/a</c>, <c>other</c>), derived with the same rules as the frozen
+/// <c>interview</c>, <c>rejection</c>, <c>closed</c>, <c>n/a</c>,
+/// <c>other</c>), derived with the same rules as the frozen
 /// <c>data/index.csv</c> statuses.
 /// </summary>
 public sealed record ApplicationMetadata(
@@ -70,10 +71,12 @@ public sealed record ApplicationMetadata(
             var rawState = ReadText(properties, "state", "status");
             var (state, derivedNote) = ApplicationStateExtensions.DeriveFromStatus(rawState);
             var explicitNote = ReadText(properties, "state_note", "stateNote", "note");
-            var stateNote = explicitNote ?? derivedNote;
+            var rawNote = explicitNote ?? derivedNote;
+            var (canonicalState, canonicalNote) = Canonicalize(state, rawState, rawNote);
+            var stateNote = canonicalNote;
             var recruiter = ReadRecruiter(properties);
             var nr = ReadNr(properties);
-            var wireState = state.ToWireName();
+            var wireState = canonicalState.ToWireName();
             metadata = new ApplicationMetadata(
                 Nr: nr,
                 Title: title,
@@ -85,6 +88,36 @@ public sealed record ApplicationMetadata(
                 Recruiter: recruiter);
             return true;
         }
+    }
+
+    /// <summary>
+    /// Promotes the legacy <c>n/a</c>-plus-reason form when the reason names
+    /// an outcome that is now a state of its own: <c>n/a</c> with a
+    /// <c>closed</c> or <c>rejected</c> note becomes <c>closed</c> or
+    /// <c>rejection</c>, and the redundant note is dropped. Every other
+    /// <c>n/a</c> keeps its reason.
+    /// </summary>
+    private static (ApplicationState State, string? Note) Canonicalize(
+        ApplicationState state,
+        string? rawState,
+        string? note)
+    {
+        var isNotApplicable = state == ApplicationState.NotApplicable;
+        if (!isNotApplicable)
+        {
+            return (state, note);
+        }
+
+        var legacyText = rawState;
+        if (string.IsNullOrWhiteSpace(legacyText))
+        {
+            legacyText = note;
+        }
+
+        var (promoted, promotedNote) = ApplicationStateExtensions.PromoteLegacyNotApplicable(
+            legacyText,
+            note);
+        return (promoted, promotedNote);
     }
 
     private static RecruiterMetadata? ReadRecruiter(Dictionary<string, JsonElement> properties)

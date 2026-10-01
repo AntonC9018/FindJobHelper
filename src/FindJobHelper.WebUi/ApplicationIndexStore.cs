@@ -8,18 +8,42 @@ public enum ApplicationState
     Generated,
     Sent,
     FollowedUp,
+    Interview,
+    Rejection,
+    Closed,
     NotApplicable,
     Other,
 }
 
 public static class ApplicationStateExtensions
 {
+    /// <summary>
+    /// Every wire name in pipeline order: what got produced, then what
+    /// happened to it. The UI renders the filters in this order and the API
+    /// error quotes it, so it doubles as the canonical vocabulary listing.
+    /// </summary>
+    public static IReadOnlyList<string> AllWireNames { get; } =
+    [
+        "added",
+        "generated",
+        "sent",
+        "followed-up",
+        "interview",
+        "rejection",
+        "closed",
+        "n/a",
+        "other",
+    ];
+
     public static string ToWireName(this ApplicationState state) => state switch
     {
         ApplicationState.Added => "added",
         ApplicationState.Generated => "generated",
         ApplicationState.Sent => "sent",
         ApplicationState.FollowedUp => "followed-up",
+        ApplicationState.Interview => "interview",
+        ApplicationState.Rejection => "rejection",
+        ApplicationState.Closed => "closed",
         ApplicationState.NotApplicable => "n/a",
         ApplicationState.Other => "other",
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
@@ -42,6 +66,20 @@ public static class ApplicationStateExtensions
             case "followed up":
             case "followup":
                 state = ApplicationState.FollowedUp;
+                return true;
+            case "interview":
+            case "interviewing":
+            case "interviewed":
+                state = ApplicationState.Interview;
+                return true;
+            case "rejection":
+            case "rejected":
+            case "reject":
+                state = ApplicationState.Rejection;
+                return true;
+            case "closed":
+            case "close":
+                state = ApplicationState.Closed;
                 return true;
             case "n/a":
             case "na":
@@ -93,7 +131,10 @@ public static class ApplicationStateExtensions
         }
         if (lowered.StartsWith("n/a", StringComparison.Ordinal))
         {
-            return (ApplicationState.NotApplicable, raw);
+            // The whole raw text is both what the promotion inspects and the
+            // note kept when nothing promotes.
+            var (promoted, promotedNote) = PromoteLegacyNotApplicable(raw, raw);
+            return (promoted, promotedNote);
         }
         if (lowered.StartsWith("cv generated", StringComparison.Ordinal)
             || lowered.StartsWith("generated", StringComparison.Ordinal))
@@ -110,6 +151,14 @@ public static class ApplicationStateExtensions
         if (lowered.StartsWith("followed", StringComparison.Ordinal))
         {
             return (ApplicationState.FollowedUp, raw);
+        }
+        if (lowered.StartsWith("interview", StringComparison.Ordinal))
+        {
+            return (ApplicationState.Interview, null);
+        }
+        if (lowered.StartsWith("reject", StringComparison.Ordinal))
+        {
+            return (ApplicationState.Rejection, null);
         }
 
         return (ApplicationState.Other, raw);
@@ -137,6 +186,46 @@ public static class ApplicationStateExtensions
             }
 
             return trimmedNote.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Legacy statuses recorded the outcome that `closed` and `rejection` now
+    /// name as an `n/a` reason instead of a state of its own: the free text
+    /// `n/a (closed)` / `N/A closed`, or a bare `n/a` next to a `closed`
+    /// <c>state_note</c>. Both now promote to the dedicated state and drop the
+    /// redundant note; any other reason is left exactly as it came in.
+    /// </summary>
+    public static (ApplicationState State, string? Note) PromoteLegacyNotApplicable(
+        string? raw,
+        string? note = null)
+    {
+        var reason = note?.Trim();
+        if (string.IsNullOrEmpty(reason))
+        {
+            reason = raw?.Trim();
+        }
+
+        if (Mentions(reason, "closed"))
+        {
+            return (ApplicationState.Closed, null);
+        }
+
+        if (Mentions(reason, "rejected"))
+        {
+            return (ApplicationState.Rejection, null);
+        }
+
+        return (ApplicationState.NotApplicable, note);
+
+        static bool Mentions(string? text, string keyword)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            return text.Contains(keyword, StringComparison.OrdinalIgnoreCase);
         }
     }
 }
