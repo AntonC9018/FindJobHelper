@@ -408,8 +408,15 @@
           "Anton.FindJobHelper.Configuration.Json": "[1.0.0, )",
           "Anton.FindJobHelper.Core": "[1.0.0, )",
           "Anton.FindJobHelper.Generation": "[1.0.0, )",
+          "FindJobHelper.ExperienceProject": "[1.0.0, )",
           "Microsoft.Data.Sqlite": "[10.0.9, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[3.0.2, )"
+        }
+      },
+      "findjobhelper.experienceproject": {
+        "type": "Project",
+        "dependencies": {
+          "CliWrap": "[3.9.0, )"
         }
       }
     }

@@ -410,6 +410,7 @@
           "Anton.FindJobHelper.Core": "[1.0.0, )",
           "Anton.FindJobHelper.Generation": "[1.0.0, )",
           "CommandDotNet": "[8.1.1, )",
+          "FindJobHelper.ExperienceProject": "[1.0.0, )",
           "Spectre.Console": "[0.57.2, )"
         }
       },
@@ -452,6 +453,12 @@
         "dependencies": {
           "Anton.FindJobHelper.Core": "[1.0.0, )",
           "Microsoft.Extensions.Configuration.UserSecrets": "[10.0.10, )"
+        }
+      },
+      "findjobhelper.experienceproject": {
+        "type": "Project",
+        "dependencies": {
+          "CliWrap": "[3.9.0, )"
         }
       },
       "syntheticprovider": {
