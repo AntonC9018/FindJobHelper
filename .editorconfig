@@ -9,6 +9,12 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 rulers = 120
 
+# JSON with comments (docs/adr/0002): program-consumed JSON files
+# (findjobhelper.config.json, data/**/*.json, master-config.json) may contain
+# // and /* */ comments. global.json must stay strict JSON. EditorConfig
+# cannot switch a file to JSONC; .vscode/settings.json carries the editor
+# file associations.
+
 # Microsoft .NET properties
 csharp_new_line_before_members_in_object_initializers = true
 csharp_preserve_single_line_blocks = true

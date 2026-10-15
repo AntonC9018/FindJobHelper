@@ -1,0 +1,13 @@
+{
+    // JSON files consumed by the programs may contain comments:
+    // findjobhelper.config.json, everything under data/, and
+    // master-config.json. global.json must stay strict JSON. EditorConfig
+    // cannot switch a file to JSONC; .vscode/settings.json carries the
+    // editor file associations.
+    "files.associations": {
+        "findjobhelper.config.json": "jsonc",
+        "data/**/*.json": "jsonc",
+        "master-config.json": "jsonc",
+        "global.json": "json"
+    }
+}

@@ -1,0 +1,14 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_size = 4
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# JSON with comments: program-consumed JSON files (findjobhelper.config.json,
+# data/**/*.json, master-config.json) may contain // and /* */ comments.
+# global.json must stay strict JSON. EditorConfig cannot switch a file to
+# JSONC; .vscode/settings.json carries the editor file associations.

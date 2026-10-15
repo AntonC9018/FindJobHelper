@@ -1,7 +1,16 @@
 ### When asked to generate a CV:
 
-- `run.sh` or `run.ps1` is the core script used to generate a CV.
-- Use `dotnet find-job-helper` to create a new CV config and to list the existing tags.
+- `findjobhelper.config.json` at the workspace root points at the experience
+  project and carries the personal info; the CLI and the web UI read it
+  automatically, build the project when its DLL is missing, and resolve the
+  personal info (environment variables override it).
+- Generate a CV with `dotnet tool run find-job-helper -- --config <path-to-config.json> [--open]`.
+- Start the web UI with `dotnet tool run find-job-webui -- --workspace .`.
+- Use `dotnet tool run find-job-helper -- example-config` to create a new CV
+  config and `list-tags` to list the existing tags.
+- JSON files consumed by the programs (`findjobhelper.config.json`, files
+  under `data/`, `master-config.json`) may contain comments; `global.json`
+  must stay strict JSON.
 - Only include the language section where the position is local for the user
   or where it mentions that knowing a given language is required.
 - Only include tags explicitly required in the position.
@@ -80,7 +89,7 @@ plus this file:
 ## Application states
 
 The `state` field of `metadata.json` is a managed vocabulary shared with
-the web UI (`run-webui.ps1` / `run-webui.sh`), which ingests the same files into sqlite when
+the web UI, which ingests the same files into sqlite when
 the user presses Refresh. Agents writing folders must keep to this vocabulary:
 
 - `added` — folder and metadata exist, no CV generated yet.
