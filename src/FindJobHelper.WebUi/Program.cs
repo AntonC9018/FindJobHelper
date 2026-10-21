@@ -189,6 +189,7 @@ app.MapGet("/api/applications/file", async (
     string key,
     string name,
     ApplicationCatalog catalog,
+    HttpContext context,
     CancellationToken cancellationToken) =>
 {
     if (IsUnsafeFileName(name))
@@ -222,6 +223,10 @@ app.MapGet("/api/applications/file", async (
         ".tex" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
+    // Single-user localhost tool and files change on disk (editor saves, PDF
+    // regenerations): no-store keeps browsers from heuristically serving stale
+    // copies, matching the static-asset middleware above.
+    context.Response.Headers.CacheControl = "no-store";
     return Results.File(filePath, contentType);
 });
 

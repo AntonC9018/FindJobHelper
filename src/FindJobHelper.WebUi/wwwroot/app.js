@@ -23,6 +23,10 @@ const STATE_LABELS = {
     "other": "other",
 };
 
+const FILTER_QUERY_PARAM = "state";
+const SEARCH_QUERY_PARAM = "q";
+const FILTER_STORAGE_KEY = "findjob.state-filter";
+
 const app = {
     status: null,
     applications: [],
@@ -34,6 +38,87 @@ const app = {
     detailTabs: {},
     fileCache: {},
 };
+
+/* --- filter and search state ------------------------------------------------ */
+
+// An unknown value is ignored rather than trusted, so a stale or hand-edited
+// link cannot hide every application behind an empty list.
+function knownState(value) {
+    if (!value) return null;
+    return STATE_ORDER.includes(value) ? value : null;
+}
+
+// localStorage throws when the browser refuses storage (blocked cookies, some
+// private modes). Persistence is a convenience, so a failure must never stop
+// the filter from being read or changed.
+function rememberedFilter() {
+    let stored = null;
+    try {
+        stored = localStorage.getItem(FILTER_STORAGE_KEY);
+    } catch (error) {
+        console.warn("Could not read the remembered filter.", error);
+        return null;
+    }
+    return knownState(stored);
+}
+
+function rememberFilter(state) {
+    try {
+        localStorage.setItem(FILTER_STORAGE_KEY, state);
+    } catch (error) {
+        console.warn(`Could not remember the ${state} filter.`, error);
+    }
+}
+
+// The URL wins so a link can carry a filter; the remembered chip is only the
+// fallback for a bare launch.
+function initialFilter() {
+    const params = new URLSearchParams(window.location.search);
+    const requested = knownState(params.get(FILTER_QUERY_PARAM));
+    if (requested) return requested;
+    const remembered = rememberedFilter();
+    if (remembered) return remembered;
+    return "all";
+}
+
+function selectFilter(state) {
+    app.filter = state;
+    rememberFilter(state);
+    syncUrlState();
+    render();
+}
+
+function selectQuery(text) {
+    app.query = text.trim().toLowerCase();
+    syncUrlState();
+    render();
+}
+
+// Both values live in the query string so the current view is linkable and
+// survives a reload; defaults are left out to keep the URL short.
+function syncUrlState() {
+    const params = new URLSearchParams();
+    if (app.filter !== "all") {
+        params.set(FILTER_QUERY_PARAM, app.filter);
+    }
+    if (app.query) {
+        params.set(SEARCH_QUERY_PARAM, app.query);
+    }
+    const search = params.toString();
+    const url = search ? `${window.location.pathname}?${search}` : window.location.pathname;
+    window.history.replaceState(null, "", url);
+}
+
+// Runs before the first render. The search box is filled with the raw text the
+// link carried, so a shared link looks as typed, while app.query stays
+// lowercased for matching.
+function restoreFilterState() {
+    const params = new URLSearchParams(window.location.search);
+    app.filter = initialFilter();
+    const search = params.get(SEARCH_QUERY_PARAM) || "";
+    app.query = search.trim().toLowerCase();
+    el("search").value = search;
+}
 
 function el(id) {
     return document.getElementById(id);
@@ -192,14 +277,16 @@ function renderStateFilters() {
     const container = el("state-filters");
     container.innerHTML = "";
     for (const state of STATE_ORDER) {
-        if (!(state in counts)) continue;
+        const count = counts[state] || 0;
+        const isActive = state === app.filter;
+        // A remembered or linked filter can outlive the applications it
+        // matched: keep its chip visible at zero so the empty list still shows
+        // what is selected and one click gets back out.
+        if (count === 0 && !isActive) continue;
         const chip = document.createElement("button");
-        chip.className = `chip ${app.filter === state ? "active" : ""}`;
-        chip.innerHTML = `${STATE_LABELS[state] || state}<span class="count">${counts[state]}</span>`;
-        chip.addEventListener("click", () => {
-            app.filter = state;
-            render();
-        });
+        chip.className = `chip ${isActive ? "active" : ""}`;
+        chip.innerHTML = `${STATE_LABELS[state] || state}<span class="count">${count}</span>`;
+        chip.addEventListener("click", () => selectFilter(state));
         container.appendChild(chip);
     }
 }
@@ -400,6 +487,13 @@ function renderDetailEvents(node, application) {
 }
 
 function renderRows() {
+    flushConfigBeforeRender();
+    // A rebuild replaces every mounted editor; CodeMirror views must be
+    // destroyed explicitly since clearing the tbody removes their DOM
+    // without running their teardown.
+    for (const host of document.querySelectorAll(".config-editor-host")) {
+        if (host._cmView) host._cmView.destroy();
+    }
     const tbody = el("apps-body");
     tbody.innerHTML = "";
     const visible = sortApplications(app.applications.filter(matchesFilter));
@@ -501,8 +595,16 @@ function renderDetailRow(application) {
         tab.className = `tab ${tabInfo.name === selectedTab ? "active" : ""}`;
         tab.textContent = tabInfo.label;
         tab.title = tabInfo.name;
-        tab.addEventListener("click", () => {
+        tab.addEventListener("click", async () => {
             if (app.detailTabs[application.key] === tabInfo.name) return;
+            // Leaving the Config tab drops the mounted editor, and the panel
+            // only reloads config.json from disk, so unsaved text would simply
+            // disappear. This must run BEFORE the selected tab is recorded:
+            // leavingConfigTab reads it to know where the panel is coming from.
+            if (leavingConfigTab(application, tabInfo.name)) {
+                const saved = await saveConfigIfDirty(application.key);
+                if (!saved) return;
+            }
             app.detailTabs[application.key] = tabInfo.name;
             // Targeted refresh: a full renderRows() rebuilds the whole table
             // and flashes the panel for a frame.
@@ -559,7 +661,11 @@ function renderDetailRow(application) {
                 }),
             });
             toast("State updated.", "success");
-            await loadApplications();
+            // The reload below re-renders the table and drops the mounted config
+            // editor, so persist its dirty text first; on a rejected write keep
+            // the panel open — the dirty text exists only in the editor.
+            const saved = await saveConfigIfDirty(application.key);
+            if (saved) await loadApplications();
         } catch (error) {
             toast(error.message, "error");
         } finally {
@@ -603,8 +709,9 @@ function selectedDetailTab(application) {
 
 // Switches the visible tab inside an already-expanded detail panel without
 // rebuilding the table (renderRows() flashes the whole panel for a frame).
+// Callers must already have flushed dirty config text (see the tab handler).
 function refreshDetailTab(key, tabName) {
-    const application = app.applications.find(candidate => candidate.key === key);
+    const application = findApplication(key);
     const row = document.querySelector(`tr.app-row[data-key="${CSS.escape(key)}"]`);
     const detail = row && row.nextElementSibling;
     if (!application || !detail || !detail.classList.contains("detail-row")) {
@@ -716,13 +823,45 @@ async function loadFileContent(key, name) {
     return content;
 }
 
+// Single-open accordion: expanding one row closes the others. Rapid clicks
+// queue through toggleQueue so two pending toggles cannot interleave after
+// their flushes resolve.
+let toggleQueue = Promise.resolve();
+
 function toggleDetail(key) {
+    const run = toggleQueue.then(() => toggleDetailNow(key));
+    toggleQueue = run.catch(() => {});
+    return run;
+}
+
+async function toggleDetailNow(key) {
     const expanding = !app.expanded.has(key);
-    // Single-open accordion: expanding one row closes the others.
+    // Collapsing this row or expanding another one destroys the mounted editor,
+    // so flush its dirty config text first and only proceed once the write is
+    // confirmed: the re-render below re-fetches config.json, and a GET racing
+    // the in-flight PUT (which validates before writing) would mount stale
+    // content as "no changes". On a rejected write the dirty text exists only
+    // in the editor, so the panel stays as it is instead of dropping it.
+    const closingKey = expanding ? [...app.expanded][0] : key;
+    if (closingKey) {
+        const closing = findApplication(closingKey);
+        if (closing && leavingConfigTab(closing, null)) {
+            const saved = await saveConfigIfDirty(closingKey);
+            if (!saved) return;
+        }
+    }
     app.expanded.clear();
     if (expanding) app.expanded.add(key);
     render();
     if (expanding) pinExpandedTop(key);
+}
+
+// True when the Config tab is the visible one and the next tab (null meaning
+// "none, the panel closes") is not Config.
+function leavingConfigTab(application, nextTabName) {
+    return Boolean(application.files.config)
+        && selectedDetailTab(application) === application.files.config
+        && nextTabName !== application.files.config;
 }
 
 let resizeTimer = 0;
@@ -781,6 +920,67 @@ function fitDetailContent(key) {
     const { detailRow } = findDetailRow(typeof key === "string" ? key : key.dataset.key);
     if (!detailRow) return;
     reservePanel(detailRow);
+}
+
+// The panel content (job description, company research, config editor) scrolls
+// inside a viewport-capped height. A wheel over it must not chain to the page at
+// its edges: the panel was just pinned to where the user opened it, and
+// scrolling it away is worse than the wheel doing nothing. Non-passive, because
+// cancelling the event is the whole point; registered once on the document
+// because the scroller is re-created on every render and every tab switch.
+document.addEventListener("wheel", event => {
+    if (!(event.target instanceof Element)) return;
+    const scroller = event.target.closest(".file-content, .cm-scroller");
+    if (!scroller || !atScrollEdge(scroller, event.deltaY)) return;
+    event.preventDefault();
+}, { passive: false });
+
+// True when the scroller has nothing left to give in the wheel's direction, so
+// letting the event through would only move the page behind the panel.
+function atScrollEdge(scroller, deltaY) {
+    const remaining = scroller.scrollHeight - scroller.clientHeight;
+    // Browsers keep fractional scroll offsets, so an exact zero comparison
+    // would block a wheel notch that still has a fraction of a pixel to give.
+    const slack = 1;
+    if (deltaY < 0) return scroller.scrollTop <= slack;
+    if (remaining <= slack) return true;
+    return scroller.scrollTop >= remaining - slack;
+}
+
+// The mounted editor only exists while the Config tab is open and is dropped
+// when that tab or the panel closes, so dirty text has to reach disk on the
+// way out. Returns false when the write was rejected: the text then exists
+// nowhere else, so the caller must not drop the editor. Callers that cannot
+// keep it (render-driven rebuilds) pass failureMessage and proceed anyway —
+// the config-editor's in-flight save registry keeps their reopen from
+// reading mid-write bytes. { silent: true } suppresses the success toast.
+async function saveConfigIfDirty(key, options = {}) {
+    const editor = window.ConfigEditor;
+    if (!editor || typeof editor.saveIfDirty !== "function") return true;
+    const result = await editor.saveIfDirty(key, options);
+    if (!result || result.saved) return true;
+    toast(options.failureMessage || "Config could not be saved — staying on the Config tab.", "error");
+    return false;
+}
+
+// Search keystrokes, filter chips, Refresh, and post-generation fallbacks
+// rebuild the table and drop the mounted editor the same way closing the
+// panel does. The flush is fire-and-forget to keep renderRows synchronous;
+// the in-flight save registry makes the remounted editor wait for the write
+// before fetching, so the edit cannot race its own read back. On a rejected
+// write the rebuild still proceeds (blocking search on a bad config would
+// break the list) and the failure toast says so.
+function flushConfigBeforeRender() {
+    if (app.expanded.size !== 1) return;
+    const [key] = app.expanded;
+    saveConfigIfDirty(key, {
+        silent: true,
+        failureMessage: "Config could not be saved — the edit was not written.",
+    });
+}
+
+function findApplication(key) {
+    return app.applications.find(candidate => candidate.key === key);
 }
 
 /* --- generation --------------------------------------------------------------- */
@@ -997,8 +1197,7 @@ el("rebuild-db").addEventListener("click", async event => {
 /* --- toolbar wiring --------------------------------------------------------------- */
 
 el("search").addEventListener("input", event => {
-    app.query = event.target.value.trim().toLowerCase();
-    render();
+    selectQuery(event.target.value);
 });
 
 el("refresh").addEventListener("click", async () => {
@@ -1015,6 +1214,7 @@ el("refresh").addEventListener("click", async () => {
 /* --- boot ------------------------------------------------------------------------ */
 
 (async function boot() {
+    restoreFilterState();
     try {
         await Promise.all([loadStatus(), loadApplications()]);
     } catch (error) {
