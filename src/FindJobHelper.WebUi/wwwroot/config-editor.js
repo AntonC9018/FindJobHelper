@@ -3,7 +3,8 @@
  * CodeMirror 6 + offline JSON schema (json5Schema) mounted in the application
  * detail panel: Validate / Save / Discard toolbar, server errors below the
  * editor, schema lint in the gutter, Ctrl+Space / typing for schema
- * completion, Tab accepts the selected completion, Ctrl+S saves.
+ * completion, Tab accepts the selected completion or inserts a literal tab,
+ * Ctrl+S saves.
  *
  * Dirty text reaches disk automatically before anything drops the mounted
  * editor (Config tab close, panel close, Generate buttons, render rebuilds).
@@ -177,6 +178,14 @@
         return segment.replace(/~1/g, "/").replace(/~0/g, "~");
     }
 
+    function handleTab(target, CM) {
+        if (CM.acceptCompletion(target)) {
+            return true;
+        }
+        target.dispatch(target.state.replaceSelection("\t"));
+        return true;
+    }
+
     async function postJson(path, payload) {
         const response = await fetch(path, {
             method: "POST",
@@ -312,7 +321,7 @@
         extensions.push(CM.keymap.of([
             {
                 key: "Tab",
-                run: (target) => CM.acceptCompletion(target),
+                run: (target) => handleTab(target, CM),
             },
             {
                 key: "Ctrl-s",
