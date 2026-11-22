@@ -64,6 +64,8 @@ plus this file:
   "company": "Example SRL",
   "company_url": "https://example.com",
   "job_url": "https://example.com/jobs/123",
+  "source_url": "https://www.linkedin.com/jobs/view/123",
+  "requisition_id": "REQ-123",
   "state": "generated",
   "state_note": null,
   "recruiter": {
@@ -77,7 +79,9 @@ plus this file:
 ```
 
 - `nr` matches the `{nr}` prefix of the folder name. `title`, `company`,
-  `company_url`, `job_url` describe the position.
+  `company_url`, `job_url` describe the position; optional `source_url`
+  (where the job was discovered) and `requisition_id` (employer's
+  requisition/job ID) may also be set.
 - `state` keeps to the vocabulary below; an empty or missing state shows as
   `added`. `state_note` holds the reason for `n/a` / `other`.
 - Omit `recruiter` (or leave name and profile_url empty) when nobody credible

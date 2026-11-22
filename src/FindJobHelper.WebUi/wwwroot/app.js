@@ -782,6 +782,9 @@ function renderDetailLinks(links, application) {
     if (application.jobUrl) {
         links.append(makeLink("Job posting", application.jobUrl));
     }
+    if (application.sourceUrl && application.sourceUrl !== application.jobUrl) {
+        links.append(makeLink("Source", application.sourceUrl));
+    }
     if (application.files.pdf) {
         links.append(makeLink(application.files.pdf, fileUrl(application.key, application.files.pdf)));
     }

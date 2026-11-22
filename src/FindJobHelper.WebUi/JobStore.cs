@@ -19,6 +19,8 @@ public sealed record StoredApplication(
     string Company,
     string? CompanyUrl,
     string? JobUrl,
+    string? SourceUrl,
+    string? RequisitionId,
     string State,
     string? StateNote,
     string CreatedAt,
@@ -50,6 +52,8 @@ public sealed record ApplicationValues(
     string Company,
     string? CompanyUrl,
     string? JobUrl,
+    string? SourceUrl,
+    string? RequisitionId,
     string State,
     string? StateNote,
     string CreatedAt,
@@ -99,17 +103,21 @@ public sealed record FolderWriteBatch(
 public sealed class JobStore : IDisposable
 {
     /// <summary>
-    /// Bumped whenever the <c>applications</c> CHECK constraint changes, so an
-    /// existing <c>jobs.db</c> gets rebuilt rather than rejecting the new
-    /// states on insert. The rebuild is the documented sqlite table-rebuild
-    /// dance (create, copy, drop, rename) because sqlite has no ALTER for
-    /// constraints.
+    /// Bumped whenever the <c>applications</c> table definition changes, so an
+    /// existing <c>jobs.db</c> gets rebuilt rather than missing new columns or
+    /// rejecting newly added states on insert. The rebuild is the documented
+    /// sqlite table-rebuild dance (create, copy, drop, rename) because sqlite
+    /// has no ALTER for constraints and older rows need the new columns
+    /// defaulted.
     /// </summary>
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
 
     private const string ApplicationsTable = "applications";
 
     private const string EventsTable = "application_events";
+
+    private const string ApplicationSelectColumns =
+        "id, folder, nr, title, company, company_url, job_url, source_url, requisition_id, state, state_note, created_at, recruiter_id";
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS applications (
@@ -120,6 +128,8 @@ public sealed class JobStore : IDisposable
             company TEXT NOT NULL DEFAULT '',
             company_url TEXT NULL,
             job_url TEXT NULL,
+            source_url TEXT NULL,
+            requisition_id TEXT NULL,
             state TEXT NOT NULL DEFAULT 'added'
                 CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'n/a', 'other')),
             state_note TEXT NULL,
@@ -252,6 +262,8 @@ public sealed class JobStore : IDisposable
                 company TEXT NOT NULL DEFAULT '',
                 company_url TEXT NULL,
                 job_url TEXT NULL,
+                source_url TEXT NULL,
+                requisition_id TEXT NULL,
                 state TEXT NOT NULL DEFAULT 'added'
                     CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'n/a', 'other')),
                 state_note TEXT NULL,
@@ -386,7 +398,7 @@ public sealed class JobStore : IDisposable
     {
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications WHERE folder = $folder COLLATE NOCASE;";
+        command.CommandText = $"SELECT {ApplicationSelectColumns} FROM applications WHERE folder = $folder COLLATE NOCASE;";
         AddParameter(command, "$folder", folder);
         using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var hasRow = await reader.ReadAsync(cancellationToken);
@@ -407,7 +419,7 @@ public sealed class JobStore : IDisposable
     {
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications ORDER BY folder COLLATE NOCASE;";
+        command.CommandText = $"SELECT {ApplicationSelectColumns} FROM applications ORDER BY folder COLLATE NOCASE;";
         using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var applications = new List<StoredApplication>();
         while (await reader.ReadAsync(cancellationToken))
@@ -460,7 +472,7 @@ public sealed class JobStore : IDisposable
     {
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications WHERE nr = $nr LIMIT 1;";
+        command.CommandText = $"SELECT {ApplicationSelectColumns} FROM applications WHERE nr = $nr LIMIT 1;";
         AddParameter(command, "$nr", nr);
         using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var hasRow = await reader.ReadAsync(cancellationToken);
@@ -688,7 +700,7 @@ public sealed class JobStore : IDisposable
         CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO applications (folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id) VALUES ($folder, $nr, $title, $company, $companyUrl, $jobUrl, $state, $stateNote, $createdAt, $recruiterId); SELECT last_insert_rowid();";
+        command.CommandText = "INSERT INTO applications (folder, nr, title, company, company_url, job_url, source_url, requisition_id, state, state_note, created_at, recruiter_id) VALUES ($folder, $nr, $title, $company, $companyUrl, $jobUrl, $sourceUrl, $requisitionId, $state, $stateNote, $createdAt, $recruiterId); SELECT last_insert_rowid();";
         AddApplicationParameters(command, values);
         var id = await command.ExecuteScalarAsync(cancellationToken);
         return (long)id!;
@@ -701,7 +713,7 @@ public sealed class JobStore : IDisposable
         CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE applications SET folder = $folder, nr = $nr, title = $title, company = $company, company_url = $companyUrl, job_url = $jobUrl, state = $state, state_note = $stateNote, created_at = $createdAt, recruiter_id = $recruiterId WHERE id = $id;";
+        command.CommandText = "UPDATE applications SET folder = $folder, nr = $nr, title = $title, company = $company, company_url = $companyUrl, job_url = $jobUrl, source_url = $sourceUrl, requisition_id = $requisitionId, state = $state, state_note = $stateNote, created_at = $createdAt, recruiter_id = $recruiterId WHERE id = $id;";
         AddApplicationParameters(command, values);
         AddParameter(command, "$id", applicationId);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -715,6 +727,8 @@ public sealed class JobStore : IDisposable
         AddParameter(command, "$company", values.Company);
         AddParameter(command, "$companyUrl", values.CompanyUrl);
         AddParameter(command, "$jobUrl", values.JobUrl);
+        AddParameter(command, "$sourceUrl", values.SourceUrl);
+        AddParameter(command, "$requisitionId", values.RequisitionId);
         AddParameter(command, "$state", values.State);
         AddParameter(command, "$stateNote", values.StateNote);
         AddParameter(command, "$createdAt", values.CreatedAt);
@@ -766,10 +780,12 @@ public sealed class JobStore : IDisposable
         var company = reader.GetString(4);
         var companyUrl = GetNullableText(reader, 5);
         var jobUrl = GetNullableText(reader, 6);
-        var state = reader.GetString(7);
-        var stateNote = GetNullableText(reader, 8);
-        var createdAt = reader.GetString(9);
-        var recruiterId = GetNullableInt64(reader, 10);
+        var sourceUrl = GetNullableText(reader, 7);
+        var requisitionId = GetNullableText(reader, 8);
+        var state = reader.GetString(9);
+        var stateNote = GetNullableText(reader, 10);
+        var createdAt = reader.GetString(11);
+        var recruiterId = GetNullableInt64(reader, 12);
         return new StoredApplication(
             Id: id,
             Folder: folder,
@@ -778,6 +794,8 @@ public sealed class JobStore : IDisposable
             Company: company,
             CompanyUrl: companyUrl,
             JobUrl: jobUrl,
+            SourceUrl: sourceUrl,
+            RequisitionId: requisitionId,
             State: state,
             StateNote: stateNote,
             CreatedAt: createdAt,

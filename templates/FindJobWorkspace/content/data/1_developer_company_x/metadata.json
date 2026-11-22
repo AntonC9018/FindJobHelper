@@ -4,6 +4,8 @@
   "company": "company x",
   "company_url": "",
   "job_url": "",
+  "source_url": "",
+  "requisition_id": "",
   "state": "added",
   "state_note": null
 }

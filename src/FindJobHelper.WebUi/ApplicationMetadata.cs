@@ -33,6 +33,8 @@ public sealed record ApplicationMetadata(
     string Company,
     string? CompanyUrl,
     string? JobUrl,
+    string? SourceUrl,
+    string? RequisitionId,
     string State,
     string? StateNote,
     RecruiterMetadata? Recruiter)
@@ -77,6 +79,8 @@ public sealed record ApplicationMetadata(
             var company = ReadText(properties, "company") ?? string.Empty;
             var companyUrl = ReadText(properties, "company_url", "companyUrl");
             var jobUrl = ReadText(properties, "job_url", "jobUrl");
+            var sourceUrl = ReadText(properties, "source_url", "sourceUrl");
+            var requisitionId = ReadText(properties, "requisition_id", "requisitionId");
             var rawState = ReadText(properties, "state", "status");
             var (state, derivedNote) = ApplicationStateExtensions.DeriveFromStatus(rawState);
             var explicitNote = ReadText(properties, "state_note", "stateNote", "note");
@@ -92,6 +96,8 @@ public sealed record ApplicationMetadata(
                 Company: company,
                 CompanyUrl: companyUrl,
                 JobUrl: jobUrl,
+                SourceUrl: sourceUrl,
+                RequisitionId: requisitionId,
                 State: wireState,
                 StateNote: stateNote,
                 Recruiter: recruiter);
