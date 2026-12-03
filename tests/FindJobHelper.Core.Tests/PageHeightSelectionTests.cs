@@ -19,17 +19,18 @@ public sealed class PageHeightSelectionTests
         var shortItem = Item("short", tag, 9);
         var list = Experience("work", ExperienceType.Job, tall, shortItem);
         var database = Database(list);
-        var search = Search(tag, (WorkKey, ExperienceType.Job, 0, 2));
+        var search = Search(tag, new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 2));
         var policy = Policy(
             database,
             pageHeight: 50,
             itemHeights: [40, 10],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var result = search.Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "short" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(30, policy.CurrentHeight.ScaledPoints);
+        var selectedTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "short" }, actual: selectedTexts);
+        Assert.Equal(expected: 30, actual: policy.CurrentHeight.ScaledPoints);
     }
 
     [Fact]
@@ -47,7 +48,8 @@ public sealed class PageHeightSelectionTests
             fitting);
         var database = Database(list);
         var builder = new SearchBuilder();
-        builder.Tags(WeightedTags.Create([(tag, 1)]));
+        var weightedTags = WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]);
+        builder.Tags(weightedTags);
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0.9f,
             SaturationQuota: 1,
@@ -55,18 +57,22 @@ public sealed class PageHeightSelectionTests
         builder.Configure(
             WorkKey,
             static experience => experience.Type == ExperienceType.Job,
-            static options => options.ItemBudget = 3);
+            static options =>
+            {
+                options.ItemBudget = 3;
+            });
         var policy = Policy(
             database,
             pageHeight: 40,
             itemHeights: [10, 11, 10],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var result = builder.Build().Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "seed", "fitting" }, Texts(result.Get(WorkKey)));
-        Assert.DoesNotContain("taller", Texts(result.Get(WorkKey)));
-        Assert.Equal(40, policy.CurrentHeight.ScaledPoints);
+        var selectedTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "seed", "fitting" }, actual: selectedTexts);
+        Assert.DoesNotContain("taller", selectedTexts);
+        Assert.Equal(expected: 40, actual: policy.CurrentHeight.ScaledPoints);
         var fittingTrace = Assert.Single(
             result.Diagnostics.Items,
             x => x.Item.Text.ToString() == "fitting");
@@ -85,16 +91,17 @@ public sealed class PageHeightSelectionTests
         var tag = new Tag("match");
         var list = Experience("work", ExperienceType.Job, Item("candidate", tag, 10));
         var database = Database(list);
-        var search = Search(tag, (WorkKey, ExperienceType.Job, 0, 1));
+        var search = Search(tag, new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 1));
         var policy = Policy(
             database,
             pageHeight: 50,
             itemHeights: [itemHeight],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var result = search.Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(expectedSelected, !result.Get(WorkKey).IsEmpty);
+        var hasSelectedEvents = !result.Get(WorkKey).IsEmpty;
+        Assert.Equal(expected: expectedSelected, actual: hasSelectedEvents);
     }
 
     [Fact]
@@ -106,16 +113,17 @@ public sealed class PageHeightSelectionTests
         var fallback = Item("fallback", tag, 9);
         var list = Experience("work", ExperienceType.Job, dependency, dependent, fallback);
         var database = Database(list);
-        var search = Search(tag, (WorkKey, ExperienceType.Job, 0, 3));
+        var search = Search(tag, new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 3));
         var policy = Policy(
             database,
             pageHeight: 45,
             itemHeights: [25, 10, 5],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var result = search.Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "fallback" }, Texts(result.Get(WorkKey)));
+        var selectedTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "fallback" }, actual: selectedTexts);
     }
 
     [Fact]
@@ -140,16 +148,17 @@ public sealed class PageHeightSelectionTests
             ExperienceType.Job,
             fallback);
         var database = Database(rejectedList, fallbackList);
-        var search = Search(tag, (WorkKey, ExperienceType.Job, 0, 3));
+        var search = Search(tag, new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 3));
         var policy = Policy(
             database,
             pageHeight: 45,
             itemHeights: [10, 20, 5],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var result = search.Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "fallback" }, Texts(result.Get(WorkKey)));
+        var selectedTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "fallback" }, actual: selectedTexts);
     }
 
     [Fact]
@@ -166,22 +175,22 @@ public sealed class PageHeightSelectionTests
             dependency);
         var list = Experience("required work", ExperienceType.Job, dependency, always);
         var database = Database(list);
-        var search = Search(tag, (WorkKey, ExperienceType.Job, 0, 1));
+        var search = Search(tag, new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 1));
         var policy = Policy(
             database,
             pageHeight: 45,
             itemHeights: [20, 10],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var exception = Assert.Throws<RequiredExperienceItemLayoutException>(() =>
             search.Run(database, policy, NoOpProgressReporter.Instance));
 
-        Assert.Equal("required work", exception.ExperienceTitle);
-        Assert.Equal("always", exception.ItemText);
-        Assert.Contains("one-page", exception.RejectionReason, StringComparison.Ordinal);
-        Assert.Contains("required work", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("always", exception.Message, StringComparison.Ordinal);
-        Assert.Contains(exception.RejectionReason, exception.Message, StringComparison.Ordinal);
+        Assert.Equal(expected: "required work", actual: exception.ExperienceTitle);
+        Assert.Equal(expected: "always", actual: exception.ItemText);
+        Assert.Contains(expectedSubstring: "one-page", actualString: exception.RejectionReason, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "required work", actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "always", actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: exception.RejectionReason, actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -191,20 +200,22 @@ public sealed class PageHeightSelectionTests
         var work = Experience("work", ExperienceType.Job, Item("minimum", tag, 5));
         var project = Experience("project", ExperienceType.Project, Item("higher", tag, 10));
         var database = Database(work, project);
-        var search = Search(
-            tag,
-            (WorkKey, ExperienceType.Job, 1, 1),
-            (ProjectsKey, ExperienceType.Project, 0, 1));
+        var workSpec = new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 1, Maximum: 1);
+        var projectsSpec = new SearchGroupSpec(ProjectsKey, ExperienceType.Project, Minimum: 0, Maximum: 1);
+        var search = Search(tag, workSpec, projectsSpec);
+        var workBinding = new SectionBindingSpec(WorkKey, Section.WorkExperience);
+        var projectsBinding = new SectionBindingSpec(ProjectsKey, Section.PersonalProjects);
         var policy = Policy(
             database,
             pageHeight: 35,
             itemHeights: [10, 10],
-            (WorkKey, Section.WorkExperience),
-            (ProjectsKey, Section.PersonalProjects));
+            workBinding,
+            projectsBinding);
 
         var result = search.Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "minimum" }, Texts(result.Get(WorkKey)));
+        var selectedWorkTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "minimum" }, actual: selectedWorkTexts);
         Assert.Empty(result.Get(ProjectsKey));
     }
 
@@ -220,13 +231,14 @@ public sealed class PageHeightSelectionTests
             database,
             pageHeight: 25,
             itemHeights: [10, 10],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
         var result = search.Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "newest", "older" }, result.Get(WorkKey).Select(static item => item.Title.Value));
+        Assert.Equal(expected: new[] { "newest", "older" }, actual: result.Get(WorkKey)
+            .Select(static item => item.Title.Value));
         Assert.All(result.Get(WorkKey), static item => Assert.Empty(item.SubItems));
-        Assert.Equal(25, policy.CurrentHeight.ScaledPoints);
+        Assert.Equal(expected: 25, actual: policy.CurrentHeight.ScaledPoints);
     }
 
     [Fact]
@@ -238,12 +250,14 @@ public sealed class PageHeightSelectionTests
             database,
             pageHeight: 20,
             itemHeights: [10],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
-        var result = RequiredWorkHeadingsSearch(tag, maximum: 0).Run(database, policy, NoOpProgressReporter.Instance);
+        var result = RequiredWorkHeadingsSearch(tag, maximum: 0)
+            .Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Empty(Assert.Single(result.Get(WorkKey)).SubItems);
-        Assert.Equal(20, policy.CurrentHeight.ScaledPoints);
+        var singleEvent = Assert.Single(result.Get(WorkKey));
+        Assert.Empty(singleEvent.SubItems);
+        Assert.Equal(expected: 20, actual: policy.CurrentHeight.ScaledPoints);
     }
 
     [Fact]
@@ -255,13 +269,15 @@ public sealed class PageHeightSelectionTests
             database,
             pageHeight: 19,
             itemHeights: [10],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
-        var exception = Assert.Throws<RequiredExperienceHeadingLayoutException>(() =>
-            RequiredWorkHeadingsSearch(tag, maximum: 0).Run(database, policy, NoOpProgressReporter.Instance));
+        var exception = Assert.Throws<RequiredExperienceHeadingLayoutException>(
+            () =>
+            RequiredWorkHeadingsSearch(tag, maximum: 0)
+                    .Run(database, policy, NoOpProgressReporter.Instance));
 
-        Assert.Contains("required job", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("one-page", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "required job", actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "one-page", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -275,12 +291,14 @@ public sealed class PageHeightSelectionTests
             itemHeights: [10],
             headingHeights: [5],
             chromeHeights: [8],
-            (WorkKey, Section.WorkExperience));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
-        var result = RequiredWorkHeadingsSearch(tag, maximum: 1).Run(database, policy, NoOpProgressReporter.Instance);
+        var result = RequiredWorkHeadingsSearch(tag, maximum: 1)
+            .Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "point" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(33, policy.CurrentHeight.ScaledPoints);
+        var selectedTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "point" }, actual: selectedTexts);
+        Assert.Equal(expected: 33, actual: policy.CurrentHeight.ScaledPoints);
     }
 
     [Fact]
@@ -290,6 +308,8 @@ public sealed class PageHeightSelectionTests
         var database = Database(Experience("work", ExperienceType.Job, Item("candidate", tag, 10)));
         var identifiedItem = Assert.Single(database.EnumerateExperienceItems());
         var identifiedList = Assert.Single(database.EnumerateExperienceLists());
+        var documentHeader = new LatexHeight(10);
+        var usablePageHeight = new LatexHeight(29);
         var snapshot = new CvMeasurementSnapshot(
             experienceItems:
                 new Dictionary<ExperienceItemId, LatexHeight>
@@ -307,7 +327,10 @@ public sealed class PageHeightSelectionTests
                     [identifiedList.Id] = new(1),
                 },
             currentPageCompleteSections:
-                new Dictionary<Section, LatexHeight> { [Section.Languages] = new(20) },
+                new Dictionary<Section, LatexHeight>
+                {
+                    [Section.Languages] = new(20)
+                },
             currentPageSectionChrome: new Dictionary<Section, LatexHeight>
             {
                 [Section.Languages] = new(5),
@@ -318,18 +341,24 @@ public sealed class PageHeightSelectionTests
                 [Section.Languages] = new(5),
                 [Section.WorkExperience] = new(1),
             },
-            documentHeader: new LatexHeight(10),
+            documentHeader: documentHeader,
             documentFooter: LatexHeight.Zero,
-            usablePageHeight: new LatexHeight(29));
+            usablePageHeight: usablePageHeight);
+        var unusedEducation = new ExperienceKey("UnusedEducation");
+        var unusedProjects = new ExperienceKey("UnusedProjects");
+        var bindings = new CvExperienceSectionBindings(
+            educationKey: unusedEducation,
+            workKey: WorkKey,
+            personalProjectsKey: unusedProjects);
 
         var exception = Assert.Throws<FixedCvContentLayoutException>(() => new PageLayoutSelectionAdmissionPolicy(
             database,
             snapshot,
-            new CvExperienceSectionBindings(new("UnusedEducation"), WorkKey, new("UnusedProjects")),
+            bindings,
             [Section.Languages, Section.WorkExperience],
             CvPageCount.OnePage));
 
-        Assert.Contains("Fixed CV content", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Fixed CV content", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -344,9 +373,9 @@ public sealed class PageHeightSelectionTests
             itemHeights: [1],
             headingHeights: [6],
             chromeHeights: [5],
-            (WorkKey, Section.WorkExperience)));
+            new SectionBindingSpec(WorkKey, Section.WorkExperience)));
 
-        Assert.Contains("smaller than its heading", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "smaller than its heading", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -357,12 +386,12 @@ public sealed class PageHeightSelectionTests
         var work = Experience("work", ExperienceType.Job, Item("too tall", tag, 10));
         var project = Experience("project", ExperienceType.Project, Item("later fit", tag, 9));
         var database = Database(education, work, project);
-        var groups = new[]
-        {
-            (EducationKey, Section.Education),
-            (WorkKey, Section.WorkExperience),
-            (ProjectsKey, Section.PersonalProjects),
-        };
+        SectionBindingSpec[] groups =
+        [
+            new(EducationKey, Section.Education),
+            new(WorkKey, Section.WorkExperience),
+            new(ProjectsKey, Section.PersonalProjects),
+        ];
         var policy = MultiPagePolicy(
             database,
             pageHeight: 50,
@@ -374,11 +403,14 @@ public sealed class PageHeightSelectionTests
             pageCount: CvPageCount.Exact(2),
             groups);
 
-        var result = SearchWithRequiredHeadings(tag).Run(database, policy, NoOpProgressReporter.Instance);
+        var result = SearchWithRequiredHeadings(tag)
+            .Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.DoesNotContain("too tall", Texts(result.Get(WorkKey)));
-        Assert.Equal(new[] { "later fit" }, Texts(result.Get(ProjectsKey)));
-        Assert.Equal(2, policy.PredictedPageCount);
+        var workTexts = SectionTexts(result, WorkKey);
+        var projectTexts = SectionTexts(result, ProjectsKey);
+        Assert.DoesNotContain("too tall", workTexts);
+        Assert.Equal(expected: new[] { "later fit" }, actual: projectTexts);
+        Assert.Equal(expected: 2, actual: policy.PredictedPageCount);
     }
 
     [Fact]
@@ -389,12 +421,12 @@ public sealed class PageHeightSelectionTests
         var work = Experience("work", ExperienceType.Job, Item("third-page trigger", tag, 10));
         var project = Experience("project", ExperienceType.Project, Item("also selected", tag, 9));
         var database = Database(education, work, project);
-        var groups = new[]
-        {
-            (EducationKey, Section.Education),
-            (WorkKey, Section.WorkExperience),
-            (ProjectsKey, Section.PersonalProjects),
-        };
+        SectionBindingSpec[] groups =
+        [
+            new(EducationKey, Section.Education),
+            new(WorkKey, Section.WorkExperience),
+            new(ProjectsKey, Section.PersonalProjects),
+        ];
         var policy = MultiPagePolicy(
             database,
             pageHeight: 50,
@@ -406,11 +438,14 @@ public sealed class PageHeightSelectionTests
             pageCount: CvPageCount.Unrestricted,
             groups);
 
-        var result = SearchWithRequiredHeadings(tag).Run(database, policy, NoOpProgressReporter.Instance);
+        var result = SearchWithRequiredHeadings(tag)
+            .Run(database, policy, NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "third-page trigger" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(new[] { "also selected" }, Texts(result.Get(ProjectsKey)));
-        Assert.Equal(3, policy.PredictedPageCount);
+        var workTexts = SectionTexts(result, WorkKey);
+        var projectTexts = SectionTexts(result, ProjectsKey);
+        Assert.Equal(expected: new[] { "third-page trigger" }, actual: workTexts);
+        Assert.Equal(expected: new[] { "also selected" }, actual: projectTexts);
+        Assert.Equal(expected: 3, actual: policy.PredictedPageCount);
     }
 
     [Fact]
@@ -428,12 +463,13 @@ public sealed class PageHeightSelectionTests
             currentChromeHeight: 5,
             freshChromeHeight: 10,
             pageCount: CvPageCount.Unrestricted,
-            [(WorkKey, Section.WorkExperience)]);
+            new SectionBindingSpec(WorkKey, Section.WorkExperience));
 
-        var result = Search(tag, (WorkKey, ExperienceType.Job, 0, 1)).Run(database, policy, NoOpProgressReporter.Instance);
+        var result = Search(tag, new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 1))
+            .Run(database, policy, NoOpProgressReporter.Instance);
 
         Assert.Empty(result.Get(WorkKey));
-        Assert.Equal(1, policy.PredictedPageCount);
+        Assert.Equal(expected: 1, actual: policy.PredictedPageCount);
     }
 
     [Fact]
@@ -442,6 +478,8 @@ public sealed class PageHeightSelectionTests
         var tag = new Tag("match");
         var database = Database(
             Experience("work", ExperienceType.Job, Item("small", tag, 10)));
+        var exactPageCount = CvPageCount.Exact(2);
+        var workBinding = new SectionBindingSpec(WorkKey, Section.WorkExperience);
         var policy = MultiPagePolicy(
             database,
             pageHeight: 100,
@@ -450,15 +488,17 @@ public sealed class PageHeightSelectionTests
             itemHeights: [5],
             currentChromeHeight: 5,
             freshChromeHeight: 10,
-            pageCount: CvPageCount.Exact(2),
-            [(WorkKey, Section.WorkExperience)]);
-        _ = Search(tag, (WorkKey, ExperienceType.Job, 0, 1)).Run(database, policy, NoOpProgressReporter.Instance);
+            pageCount: exactPageCount,
+            workBinding);
+        var workSpec = new SearchGroupSpec(WorkKey, ExperienceType.Job, Minimum: 0, Maximum: 1);
+        _ = Search(tag, workSpec)
+            .Run(database, policy, NoOpProgressReporter.Instance);
 
         var exception = Assert.Throws<PredictedPageCountMismatchException>(
             policy.RequireExactPageCount);
 
-        Assert.Equal(2, exception.ConfiguredPageCount);
-        Assert.Equal(1, exception.PredictedPageCount);
+        Assert.Equal(expected: 2, actual: exception.ConfiguredPageCount);
+        Assert.Equal(expected: 1, actual: exception.PredictedPageCount);
     }
 
     [Fact]
@@ -479,6 +519,7 @@ public sealed class PageHeightSelectionTests
             [Section.Languages] = new(20),
             [Section.WorkExperience] = new(10),
         };
+        var usablePageHeight = new LatexHeight(50);
         var snapshot = new CvMeasurementSnapshot(
             experienceItems:
                 new Dictionary<ExperienceItemId, LatexHeight>
@@ -496,31 +537,46 @@ public sealed class PageHeightSelectionTests
                     [identifiedList.Id] = new(5),
                 },
             currentPageCompleteSections:
-                new Dictionary<Section, LatexHeight> { [Section.Languages] = new(40) },
+                new Dictionary<Section, LatexHeight>
+                {
+                    [Section.Languages] = new(40)
+                },
             currentPageSectionChrome: currentChrome,
             freshPageSectionChrome: freshChrome,
             documentHeader: LatexHeight.Zero,
             documentFooter: LatexHeight.Zero,
-            usablePageHeight: new(50));
+            usablePageHeight: usablePageHeight);
+        var bindings = Bindings([new SectionBindingSpec(WorkKey, Section.WorkExperience)]);
 
         var exception = Assert.Throws<FixedCvContentLayoutException>(() =>
             new PageLayoutSelectionAdmissionPolicy(
                 database,
                 snapshot,
-                Bindings([(WorkKey, Section.WorkExperience)]),
+                bindings,
                 [Section.Languages, Section.WorkExperience],
                 CvPageCount.Unrestricted));
 
-        Assert.Contains("Languages", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("fresh page", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Languages", actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "fresh page", actualString: exception.Message, StringComparison.Ordinal);
     }
+
+    private readonly record struct SectionBindingSpec(
+        ExperienceKey Key,
+        Section Section);
+
+    private readonly record struct SearchGroupSpec(
+        ExperienceKey Key,
+        ExperienceType Type,
+        int Minimum,
+        int Maximum);
 
     private static ExperienceSearch Search(
         Tag tag,
-        params (ExperienceKey Key, ExperienceType Type, int Minimum, int Maximum)[] groups)
+        params SearchGroupSpec[] groups)
     {
         var builder = new SearchBuilder();
-        builder.Tags(WeightedTags.Create([(tag, 1)]));
+        var weightedTags = WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]);
+        builder.Tags(weightedTags);
         foreach (var group in groups)
         {
             builder.Configure(
@@ -538,7 +594,8 @@ public sealed class PageHeightSelectionTests
     private static ExperienceSearch RequiredWorkHeadingsSearch(Tag tag, int maximum)
     {
         var builder = new SearchBuilder();
-        builder.Tags(WeightedTags.Create([(tag, 1)]));
+        var weightedTags = WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]);
+        builder.Tags(weightedTags);
         builder.Configure(
             WorkKey,
             static experience => experience.Type == ExperienceType.Job,
@@ -553,7 +610,8 @@ public sealed class PageHeightSelectionTests
     private static ExperienceSearch SearchWithRequiredHeadings(Tag tag)
     {
         var builder = new SearchBuilder();
-        builder.Tags(WeightedTags.Create([(tag, 1)]));
+        var weightedTags = WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]);
+        builder.Tags(weightedTags);
         builder.Configure(
             EducationKey,
             static experience => experience.Type.IsDegree(),
@@ -585,15 +643,15 @@ public sealed class PageHeightSelectionTests
         ExperienceDatabase database,
         long pageHeight,
         long[] itemHeights,
-        params (ExperienceKey Key, Section Section)[] groups)
+        params SectionBindingSpec[] groups)
     {
         var listCount = database.Experiences.Length;
         return PolicyWithListHeights(
             database,
             pageHeight,
-            itemHeights,
-            Enumerable.Repeat(5L, listCount).ToArray(),
-            Enumerable.Repeat(5L, listCount).ToArray(),
+            itemHeights: itemHeights,
+            headingHeights: Enumerable.Repeat(5L, listCount).ToArray(),
+            chromeHeights: Enumerable.Repeat(5L, listCount).ToArray(),
             groups);
     }
 
@@ -603,42 +661,42 @@ public sealed class PageHeightSelectionTests
         long[] itemHeights,
         long[] headingHeights,
         long[] chromeHeights,
-        params (ExperienceKey Key, Section Section)[] groups)
+        params SectionBindingSpec[] groups)
     {
         var items = database.EnumerateExperienceItems().ToArray();
         var lists = database.EnumerateExperienceLists().ToArray();
-        Assert.Equal(items.Length, itemHeights.Length);
-        Assert.Equal(lists.Length, headingHeights.Length);
-        Assert.Equal(lists.Length, chromeHeights.Length);
+        Assert.Equal(expected: items.Length, actual: itemHeights.Length);
+        Assert.Equal(expected: lists.Length, actual: headingHeights.Length);
+        Assert.Equal(expected: lists.Length, actual: chromeHeights.Length);
         var experienceItems = items
             .Select((item, index) =>
             {
                 var height = new LatexHeight(itemHeights[index]);
                 return (item.Id, Height: height);
             })
-            .ToDictionary(static x => x.Id, static x => x.Height);
+            .ToDictionary(keySelector: static x => x.Id, elementSelector: static x => x.Height);
         var experienceHeadings = lists
             .Select((list, index) =>
             {
                 var height = new LatexHeight(headingHeights[index]);
                 return (list.Id, Height: height);
             })
-            .ToDictionary(static x => x.Id, static x => x.Height);
+            .ToDictionary(keySelector: static x => x.Id, elementSelector: static x => x.Height);
         var experienceChrome = lists
             .Select((list, index) =>
             {
                 var height = new LatexHeight(chromeHeights[index]);
                 return (list.Id, Height: height);
             })
-            .ToDictionary(static x => x.Id, static x => x.Height);
+            .ToDictionary(keySelector: static x => x.Id, elementSelector: static x => x.Height);
         var emptyCompleteSections = new Dictionary<Section, LatexHeight>();
         var sections = groups.Select(static group => group.Section).Distinct();
         var currentChrome = sections.ToDictionary(
-            static section => section,
-            static _ => new LatexHeight(5));
+            keySelector: static section => section,
+            elementSelector: static _ => new LatexHeight(5));
         var freshChrome = sections.ToDictionary(
-            static section => section,
-            static _ => new LatexHeight(5));
+            keySelector: static section => section,
+            elementSelector: static _ => new LatexHeight(5));
         var documentHeader = new LatexHeight(10);
         var usablePageHeight = new LatexHeight(pageHeight);
         var snapshot = new CvMeasurementSnapshot(
@@ -672,32 +730,34 @@ public sealed class PageHeightSelectionTests
         long currentChromeHeight,
         long freshChromeHeight,
         CvPageCount pageCount,
-        params (ExperienceKey Key, Section Section)[] groups)
+        params SectionBindingSpec[] groups)
     {
         var items = database.EnumerateExperienceItems().ToArray();
         var lists = database.EnumerateExperienceLists().ToArray();
-        Assert.Equal(items.Length, itemHeights.Length);
-        var sections = groups.Select(static group => group.Section).Distinct().ToArray();
+        Assert.Equal(expected: items.Length, actual: itemHeights.Length);
+        var sections = groups.Select(static group => group.Section)
+            .Distinct()
+            .ToArray();
         var experienceItems = items
             .Select((item, index) =>
             {
                 var height = new LatexHeight(itemHeights[index]);
                 return (item.Id, Height: height);
             })
-            .ToDictionary(static x => x.Id, static x => x.Height);
+            .ToDictionary(keySelector: static x => x.Id, elementSelector: static x => x.Height);
         var experienceHeadings = lists.ToDictionary(
-            static list => list.Id,
-            static _ => new LatexHeight(5));
+            keySelector: static list => list.Id,
+            elementSelector: static _ => new LatexHeight(5));
         var experienceChrome = lists.ToDictionary(
-            static list => list.Id,
-            static _ => new LatexHeight(5));
+            keySelector: static list => list.Id,
+            elementSelector: static _ => new LatexHeight(5));
         var emptyCompleteSections = new Dictionary<Section, LatexHeight>();
         var currentChrome = sections.ToDictionary(
-            static section => section,
-            _ => new LatexHeight(currentChromeHeight));
+            keySelector: static section => section,
+            elementSelector: _ => new LatexHeight(currentChromeHeight));
         var freshChrome = sections.ToDictionary(
-            static section => section,
-            _ => new LatexHeight(freshChromeHeight));
+            keySelector: static section => section,
+            elementSelector: _ => new LatexHeight(freshChromeHeight));
         var documentHeader = new LatexHeight(headerHeight);
         var documentFooter = new LatexHeight(footerHeight);
         var usablePageHeight = new LatexHeight(pageHeight);
@@ -724,7 +784,7 @@ public sealed class PageHeightSelectionTests
     }
 
     private static CvExperienceSectionBindings Bindings(
-        IReadOnlyCollection<(ExperienceKey Key, Section Section)> groups)
+        IReadOnlyCollection<SectionBindingSpec> groups)
     {
         var education = groups.FirstOrDefault(static group => group.Section == Section.Education).Key;
         var work = groups.FirstOrDefault(static group => group.Section == Section.WorkExperience).Key;
@@ -738,36 +798,51 @@ public sealed class PageHeightSelectionTests
         var projectsKey = projects.Value is null
             ? new ExperienceKey("UnusedProjects")
             : projects;
-        return new(educationKey, workKey, projectsKey);
+        return new(educationKey: educationKey, workKey: workKey, personalProjectsKey: projectsKey);
     }
 
     private static ExperienceDatabase Database(params ExperienceList[] lists)
-        => new() { AllPlaces = [], Experiences = [.. lists] };
+    {
+        return new()
+        {
+            AllPlaces = [],
+            Experiences = [.. lists],
+        };
+    }
 
     private static ExperienceList Experience(
         string title,
         ExperienceType type,
         params ExperienceListItem[] items)
-        => new()
+    {
+        var startDate = new OptionalDateParts(2020);
+        var endDate = new OptionalDateParts(2021);
+        return new()
         {
             Title = title,
             Place = Place.Personal,
-            DateRange = DateRange.Completed(new(2020), new(2021)),
+            DateRange = DateRange.Completed(start: startDate, end: endDate),
             Type = type,
             Items = [.. items],
         };
+    }
 
     private static ExperienceListItem Item(
         string text,
         Tag tag,
         int score,
         params ExperienceListItem[] dependencies)
-        => new()
+    {
+        return new()
         {
-            Text = RichText.Create($"{new PlainText { Text = text }}"),
+            Text = RichText.Create($"{new PlainText
+            {
+                Text = text
+            }}"),
             Tags = [new(tag, score)],
             DependsOn = [.. dependencies],
         };
+    }
 
     private static ExperienceListItem RequiredItem(
         string text,
@@ -775,16 +850,28 @@ public sealed class PageHeightSelectionTests
         int score,
         ItemRequirement requirement,
         params ExperienceListItem[] dependencies)
-        => new()
+    {
+        return new()
         {
-            Text = RichText.Create($"{new PlainText { Text = text }}"),
+            Text = RichText.Create($"{new PlainText
+            {
+                Text = text
+            }}"),
             Tags = [new(tag, score)],
             DependsOn = [.. dependencies],
             Required = requirement,
         };
+    }
+
+    private static string[] SectionTexts(SearchResult result, ExperienceKey key)
+    {
+        return Texts(result.Get(key));
+    }
 
     private static string[] Texts(ImmutableArray<Event> events)
-        => events.SelectMany(static item => item.SubItems)
-            .Select(static item => item.Text.ToString()!)
-            .ToArray();
+    {
+        return events.SelectMany(static item => item.SubItems)
+                .Select(static item => item.Text.ToString()!)
+                .ToArray();
+    }
 }

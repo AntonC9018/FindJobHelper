@@ -21,22 +21,24 @@ public sealed class LatexFailureClassifierTests
         string executable,
         LatexExecutionPhase phase)
     {
+        var launchException = new MissingExecutableTestException(executable);
         var result = LatexFailureClassifier.ClassifyLaunchFailure(
-            executable,
+            executableName: executable,
             phase,
-            new FileNotFoundException($"Cannot start {executable}."),
-            "/diagnostics",
+            launchException,
+            diagnosticDirectory: "/diagnostics",
             Options);
 
         var failure = Assert.IsType<IncompleteLatexInstallation>(result);
         var requirement = Assert.IsType<ExecutableLatexRequirement>(
             failure.MissingRequirement);
-        Assert.Equal(executable, requirement.Name.Value);
-        Assert.Equal(phase, failure.Phase);
-        Assert.Equal("/diagnostics", failure.DiagnosticDirectory);
+        Assert.Equal(expected: executable, actual: requirement.Name.Value);
+        Assert.Equal(expected: phase, actual: failure.Phase);
+        Assert.Equal(expected: "/diagnostics", actual: failure.DiagnosticDirectory);
+        var presentation = CvFailurePresenter.Present((ICvMeasurementResult) failure);
         Assert.EndsWith(
-            "Make sure all LaTeX dependencies are installed, run ./scripts/setup-latex.sh, then retry.",
-            CvFailurePresenter.Present((ICvMeasurementResult)failure).Message,
+            expectedEndString: "Make sure all LaTeX dependencies are installed, run ./scripts/setup-latex.sh, then retry.",
+            actualString: presentation.Message,
             StringComparison.Ordinal);
     }
 
@@ -57,9 +59,9 @@ public sealed class LatexFailureClassifierTests
         foreach (var phase in Enum.GetValues<LatexExecutionPhase>())
         {
             var failure = LatexFailureClassifier.ClassifyLog(
-                log,
+                log: log,
                 phase,
-                "/diagnostics",
+                diagnosticDirectory: "/diagnostics",
                 Options);
 
             Assert.NotNull(failure);
@@ -74,9 +76,9 @@ public sealed class LatexFailureClassifierTests
     public void UnknownFailuresAndWarningsAreNotSetupFailures(string log)
     {
         Assert.Null(LatexFailureClassifier.ClassifyLog(
-            log,
+            log: log,
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             Options));
     }
 
@@ -91,14 +93,14 @@ public sealed class LatexFailureClassifierTests
         ]);
 
         var failure = LatexFailureClassifier.ClassifyLog(
-            $"Package fontspec Error:\nThe font \"{familyName}\" cannot be found.",
+            log: $"Package fontspec Error:\nThe font \"{familyName}\" cannot be found.",
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             options);
 
-        Assert.Equal(
-            $"Manually specified LaTeX font is missing: “{familyName}”.",
-            CvFailurePresenter.Present((ICvRenderResult)failure!).Message);
+        var expectedMessage = $"Manually specified LaTeX font is missing: “{familyName}”.";
+        var presentation = CvFailurePresenter.Present((ICvRenderResult) failure!);
+        Assert.Equal(expected: expectedMessage, actual: presentation.Message);
     }
 
     [Fact]
@@ -110,29 +112,30 @@ public sealed class LatexFailureClassifierTests
         ]);
 
         var failure = LatexFailureClassifier.ClassifyLog(
-            "Package fontspec Error:\nThe font \"Liberation Serif\" cannot be found.",
+            log: "Package fontspec Error:\nThe font \"Liberation Serif\" cannot be found.",
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             options);
 
+        var presentation = CvFailurePresenter.Present((ICvRenderResult) failure!);
         Assert.Equal(
-            "Manually specified LaTeX font is missing: “liberation serif”.",
-            CvFailurePresenter.Present((ICvRenderResult)failure!).Message);
+            expected: "Manually specified LaTeX font is missing: “liberation serif”.",
+            actual: presentation.Message);
     }
 
     [Fact]
     public void DefaultMissingFontRetainsInstallationPresentation()
     {
         var failure = LatexFailureClassifier.ClassifyLog(
-            "Package fontspec Error:\nThe font \"Liberation Serif\" cannot be found.",
+            log: "Package fontspec Error:\nThe font \"Liberation Serif\" cannot be found.",
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             Options);
 
-        var message = CvFailurePresenter.Present((ICvRenderResult)failure!).Message;
+        var message = CvFailurePresenter.Present((ICvRenderResult) failure!).Message;
         Assert.StartsWith(
-            "Missing LaTeX requirement 'Liberation Serif' during final rendering.",
-            message,
+            expectedStartString: "Missing LaTeX requirement 'Liberation Serif' during final rendering.",
+            actualString: message,
             StringComparison.Ordinal);
     }
 
@@ -146,9 +149,9 @@ public sealed class LatexFailureClassifierTests
             + "Package fontspec Error: The font \"Manual Font\" cannot be found.";
 
         Assert.Null(LatexFailureClassifier.ClassifyLog(
-            log,
+            log: log,
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             options));
     }
 
@@ -158,9 +161,9 @@ public sealed class LatexFailureClassifierTests
     public void DeclaredInstallationFailureHasPriorityOverOtherDiagnostics(string log)
     {
         var failure = LatexFailureClassifier.ClassifyLog(
-            log,
+            log: log,
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             Options);
 
         Assert.IsType<TexFileLatexRequirement>(failure!.MissingRequirement);
@@ -170,9 +173,9 @@ public sealed class LatexFailureClassifierTests
     public void FirstCausalMissingRequirementWinsOverLaterOverflow()
     {
         var failure = LatexFailureClassifier.ClassifyLog(
-            "! LaTeX Error: File `needspace.sty' not found.\n! FJH_EVENT_PAGE_OVERFLOW: WorkExperience / 1",
+            log: "! LaTeX Error: File `needspace.sty' not found.\n! FJH_EVENT_PAGE_OVERFLOW: WorkExperience / 1",
             LatexExecutionPhase.FinalRendering,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             Options);
 
         Assert.IsType<TexFileLatexRequirement>(failure!.MissingRequirement);
@@ -182,9 +185,9 @@ public sealed class LatexFailureClassifierTests
     public void UndeclaredResourceIsNotASetupFailure()
     {
         Assert.Null(LatexFailureClassifier.ClassifyLog(
-            "! LaTeX Error: File `undeclared.sty' not found.",
+            log: "! LaTeX Error: File `undeclared.sty' not found.",
             LatexExecutionPhase.HeightMeasurement,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             Options));
     }
 
@@ -195,14 +198,15 @@ public sealed class LatexFailureClassifierTests
             new TexFileLatexRequirement(new("needspace.sty")),
         ]);
         var failure = LatexFailureClassifier.ClassifyLog(
-            "! LaTeX Error: File `needspace.sty' not found.",
+            log: "! LaTeX Error: File `needspace.sty' not found.",
             LatexExecutionPhase.HeightMeasurement,
-            "/diagnostics",
+            diagnosticDirectory: "/diagnostics",
             options);
 
+        var presentation = CvFailurePresenter.Present((ICvMeasurementResult) failure!);
         Assert.EndsWith(
-            "Make sure all LaTeX dependencies are installed, then retry.",
-            CvFailurePresenter.Present((ICvMeasurementResult)failure!).Message,
+            expectedEndString: "Make sure all LaTeX dependencies are installed, then retry.",
+            actualString: presentation.Message,
             StringComparison.Ordinal);
     }
 
@@ -211,16 +215,19 @@ public sealed class LatexFailureClassifierTests
     {
         ILatexRequirement requirement = new UnsupportedRequirement();
 
-        Assert.Throws<InvalidOperationException>(() => Describe(requirement));
+        Assert.Throws<UnsupportedLatexRequirementTestException>(() => Describe(requirement));
 
-        static string Describe(ILatexRequirement value) => value switch
+        static string Describe(ILatexRequirement value)
         {
-            ExecutableLatexRequirement executable => executable.Name.Value,
-            TexFileLatexRequirement file => file.FileName.Value,
-            FontLatexRequirement font => font.FamilyName.Value,
-            BabelLanguageLatexRequirement language => language.LanguageName.Value,
-            _ => throw new InvalidOperationException($"Unsupported requirement '{value.GetType().FullName}'."),
-        };
+            return value switch
+            {
+                ExecutableLatexRequirement executable => executable.Name.Value,
+                TexFileLatexRequirement file => file.FileName.Value,
+                FontLatexRequirement font => font.FamilyName.Value,
+                BabelLanguageLatexRequirement language => language.LanguageName.Value,
+                _ => throw new UnsupportedLatexRequirementTestException(value.GetType()),
+            };
+        }
     }
 
     [Fact]
@@ -231,29 +238,26 @@ public sealed class LatexFailureClassifierTests
                 Latexmk: "unused-latexmk",
                 XeLatex: "missing-xelatex.exe"))
             .Build();
-        var request = new LatexMeasurementRequest(
-            new MeasurementCorrelationId(1),
-            new LatexMeasurementCacheKey(
-                1,
-                LatexMeasurementKind.ExperienceItem,
-                new string('0', 64)),
-            "text",
-            LatexMeasurementMode.Box);
+        var request = CreateMeasurementRequest();
+        var executionOptions = new LatexExecutionOptions(
+            [new ExecutableLatexRequirement(new("missing-xelatex"))],
+            "setup");
+        var runRequest = new LatexMeasurementRunRequest(
+            TemplatePath: "template.tex",
+            Requests: [request],
+            FontOptions: LatexFontOptions.Default,
+            Options: executionOptions);
         var result = await runner.MeasureAsync(
-            "template.tex",
-            [request],
+            runRequest,
             NoOpProgressReporter.Instance,
-            LatexFontOptions.Default,
-            new LatexExecutionOptions(
-                [new ExecutableLatexRequirement(new("missing-xelatex"))],
-                "setup"),
             CancellationToken.None);
 
         var failure = Assert.IsType<IncompleteLatexInstallation>(result);
         try
         {
             Assert.True(Directory.Exists(failure.DiagnosticDirectory));
-            Assert.True(File.Exists(Path.Combine(failure.DiagnosticDirectory, "measurement.tex")));
+            var measurementTexPath = Path.Combine(failure.DiagnosticDirectory, "measurement.tex");
+            Assert.True(File.Exists(measurementTexPath));
         }
         finally
         {
@@ -264,9 +268,8 @@ public sealed class LatexFailureClassifierTests
     [Fact]
     public async Task CancelledMeasurementDeletesItsWorkingDirectory()
     {
-        var workingDirectory = Path.Combine(
-            Path.GetTempPath(),
-            $"fjh-cancel-cleanup-{Guid.NewGuid():N}");
+        var workingDirectoryName = $"fjh-cancel-cleanup-{Guid.NewGuid():N}";
+        var workingDirectory = Path.Combine(Path.GetTempPath(), workingDirectoryName);
         var runner = new XeLatexMeasurementRunnerBuilder()
             .WithExecutables(new LatexExecutablePaths(
                 Latexmk: "unused-latexmk",
@@ -276,23 +279,42 @@ public sealed class LatexFailureClassifierTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
+        var request = CreateMeasurementRequest();
+        var runRequest = new LatexMeasurementRunRequest(
+            TemplatePath: "template.tex",
+            Requests: [request],
+            FontOptions: LatexFontOptions.Default,
+            Options: Options);
+
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.MeasureAsync(
-            "template.tex",
-            [new LatexMeasurementRequest(
-                new MeasurementCorrelationId(1),
-                new LatexMeasurementCacheKey(
-                    1,
-                    LatexMeasurementKind.ExperienceItem,
-                    new string('0', 64)),
-                "text",
-                LatexMeasurementMode.Box)],
+            runRequest,
             NoOpProgressReporter.Instance,
-            LatexFontOptions.Default,
-            Options,
             cancellation.Token));
 
         Assert.False(Directory.Exists(workingDirectory));
     }
 
+    private static LatexMeasurementRequest CreateMeasurementRequest()
+    {
+        var correlationId = new MeasurementCorrelationId(1);
+        var cacheKey = new LatexMeasurementCacheKey(
+            1,
+            LatexMeasurementKind.ExperienceItem,
+            new string('0', 64));
+        return new(correlationId, cacheKey, "text", LatexMeasurementMode.Box);
+    }
+
     private sealed class UnsupportedRequirement : ILatexRequirement;
+
+    private sealed class MissingExecutableTestException(string executableName)
+        : FileNotFoundException($"Cannot start {executableName}.")
+    {
+        public string ExecutableName { get; } = executableName;
+    }
+
+    private sealed class UnsupportedLatexRequirementTestException(Type requirementType)
+        : InvalidOperationException($"Unsupported requirement '{requirementType.FullName}'.")
+    {
+        public Type RequirementType { get; } = requirementType;
+    }
 }

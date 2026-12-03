@@ -58,7 +58,7 @@ public static class ProgressMath
         var completed = double.IsFinite(report.CompletedWorkUnits)
             ? report.CompletedWorkUnits
             : 0;
-        return Math.Clamp(completed / report.TotalWorkUnits, 0, 1);
+        return Math.Clamp(value: completed / report.TotalWorkUnits, min: 0, max: 1);
     }
 
     public static double Percentage(ProgressReport report) =>

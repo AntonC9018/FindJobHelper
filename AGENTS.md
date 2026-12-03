@@ -2,6 +2,9 @@
 
 ## Coding standards
 
+Read and follow `.codingrules/agent-coding-rules.md` before changing C# code,
+reviewing duplication, messages or exceptions, or configuring builders.
+
 - Do not assume the API must be backward compatible unless explicitly asked.
   Do not hesitate to break things and update code that refers to the code that
   changes its interface.

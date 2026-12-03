@@ -4,22 +4,28 @@ namespace FindJobHelper.Core.Tests;
 
 public sealed class LatexProgressMarkerProtocolTests
 {
+    private readonly record struct MarkerRoundTripCase(
+        LatexProgressMarkerEvent Event,
+        LatexProgressMarkerCategory Category,
+        int Value,
+        string ExpectedLogLine);
+
     [Fact]
     public void Marker_RoundTripsThroughTypeoutAndRealtimeLogParser()
     {
-        var cases = new[]
-        {
-            (
+        MarkerRoundTripCase[] cases =
+        [
+            new(
                 Event: LatexProgressMarkerEvent.Started,
                 Category: LatexProgressMarkerCategory.Measurement,
                 Value: 1,
                 ExpectedLogLine: "FJH_PROGRESS_STARTED:M00000001"),
-            (
+            new(
                 Event: LatexProgressMarkerEvent.Completed,
                 Category: LatexProgressMarkerCategory.RenderBullet,
                 Value: 42,
                 ExpectedLogLine: "FJH_PROGRESS_COMPLETED:B00000042"),
-        };
+        ];
 
         foreach (var testCase in cases)
         {
@@ -27,17 +33,17 @@ public sealed class LatexProgressMarkerProtocolTests
                 testCase.Category,
                 testCase.Value);
 
-            Assert.Equal(
-                $@"\typeout{{{testCase.ExpectedLogLine}}}",
-                LatexProgressMarkerProtocol.RenderTypeout(
-                    testCase.Event,
-                    markerId));
+            var expectedTypeout = $@"\typeout{{{testCase.ExpectedLogLine}}}";
+            var renderedTypeout = LatexProgressMarkerProtocol.RenderTypeout(
+                testCase.Event,
+                markerId);
+            Assert.Equal(expected: expectedTypeout, actual: renderedTypeout);
             Assert.True(LatexProgressMarkerProtocol.TryParse(
                 $"latex output before {testCase.ExpectedLogLine}",
                 out var parsed));
             Assert.Equal(
-                new LatexProgressMarker(testCase.Event, markerId),
-                parsed);
+                expected: new LatexProgressMarker(testCase.Event, markerId),
+                actual: parsed);
         }
     }
 
@@ -51,20 +57,21 @@ public sealed class LatexProgressMarkerProtocolTests
     [InlineData("FJH_PROGRESS_FINISHED:B00000001")]
     public void MalformedOrUnrelatedMarker_IsRejected(string line)
     {
-        Assert.False(LatexProgressMarkerProtocol.TryParse(
-            line,
-            out _));
+        var parsed = LatexProgressMarkerProtocol.TryParse(line, out _);
+        Assert.False(parsed);
     }
 
     [Fact]
     public void MeasurementCompletionParser_UsesSharedProtocolAndFiltersEventsAndCategories()
     {
+        var correlationId = new MeasurementCorrelationId(1);
+        var cacheKey = new LatexMeasurementCacheKey(
+            1,
+            LatexMeasurementKind.DocumentHeader,
+            new string('a', 64));
         var request = new LatexMeasurementRequest(
-            new MeasurementCorrelationId(1),
-            new LatexMeasurementCacheKey(
-                1,
-                LatexMeasurementKind.DocumentHeader,
-                new string('a', 64)),
+            correlationId,
+            cacheKey,
             "fragment",
             LatexMeasurementMode.Box);
         var progress = new ProgressTestReporter();
@@ -75,11 +82,12 @@ public sealed class LatexProgressMarkerProtocolTests
         parser.ParseLine(LatexProgressMarkerProtocol.FormatLogLine(
             LatexProgressMarkerEvent.Started,
             request.CorrelationId.ProgressMarkerId));
-        parser.ParseLine(LatexProgressMarkerProtocol.FormatLogLine(
+        var renderBulletCompletion = LatexProgressMarkerProtocol.FormatLogLine(
             LatexProgressMarkerEvent.Completed,
             new(
                 LatexProgressMarkerCategory.RenderBullet,
-                1)));
+                1));
+        parser.ParseLine(renderBulletCompletion);
         Assert.Empty(progress.Reports);
 
         var completion = LatexProgressMarkerProtocol.FormatLogLine(
@@ -89,11 +97,11 @@ public sealed class LatexProgressMarkerProtocolTests
         parser.ParseLine(completion);
 
         Assert.Equal(
-            new ProgressReport(
-                1,
-                1,
+            expected: new ProgressReport(
+                CompletedWorkUnits: 1,
+                TotalWorkUnits: 1,
                 "Computing heights — XeLaTeX measurement completed"),
-            progress.Last);
+            actual: progress.Last);
         Assert.Single(progress.Reports);
     }
 }

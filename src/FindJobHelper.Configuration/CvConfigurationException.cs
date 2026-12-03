@@ -6,6 +6,8 @@ public sealed class CvConfigurationException : Exception
 {
     public ImmutableArray<string> Errors { get; }
 
+    public string? SourceName { get; }
+
     public CvConfigurationException(string message)
         : base(message)
     {
@@ -23,15 +25,51 @@ public sealed class CvConfigurationException : Exception
     {
     }
 
+    private CvConfigurationException(
+        string message,
+        string sourceName)
+        : base(message)
+    {
+        Errors = [message];
+        SourceName = sourceName;
+    }
+
+    private CvConfigurationException(
+        string message,
+        Exception innerException,
+        string sourceName)
+        : base(message, innerException)
+    {
+        Errors = [message];
+        SourceName = sourceName;
+    }
+
     private CvConfigurationException(ImmutableArray<string> errors)
         : base(FormatErrors(errors))
     {
         if (errors.IsEmpty)
         {
-            throw new ArgumentException("At least one configuration error is required.", nameof(errors));
+            throw new ArgumentException(message: "At least one configuration error is required.", paramName: nameof(errors));
         }
 
         Errors = errors;
+    }
+
+    internal static CvConfigurationException FileNotFound(string filePath)
+    {
+        var message = $"Configuration file was not found: '{filePath}'.";
+        return new CvConfigurationException(message: message, sourceName: filePath);
+    }
+
+    internal static CvConfigurationException InvalidContent(
+        string sourceName,
+        Exception innerException)
+    {
+        var message = $"Configuration file '{sourceName}' is invalid: {innerException.Message}";
+        return new CvConfigurationException(
+            message: message,
+            innerException: innerException,
+            sourceName: sourceName);
     }
 
     private static string FormatErrors(ImmutableArray<string> errors)

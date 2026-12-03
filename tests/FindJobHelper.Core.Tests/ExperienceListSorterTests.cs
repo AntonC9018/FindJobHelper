@@ -10,92 +10,128 @@ public sealed class ExperienceListSorterTests
     [Fact]
     public void OrderItems_InterleavedSelectedGroupsBecomeContiguousAtEarliestMember()
     {
-        var a1 = Item(Text("a1"));
-        var b1 = Item(Text("b1"));
-        var a2 = Item(Text("a2"));
-        var ungrouped = Item(Text("ungrouped"));
-        var b2 = Item(Text("b2"));
+        var a1 = Item("a1");
+        var b1 = Item("b1");
+        var a2 = Item("a2");
+        var ungrouped = Item("ungrouped");
+        var b2 = Item("b2");
         var list = List(
             [a1, b1, a2, ungrouped, b2],
-            new ExperienceItemGroup { Id = "a", Items = [a1, a2] },
-            new ExperienceItemGroup { Id = "b", Items = [b1, b2] });
+            new ExperienceItemGroup
+            {
+                Id = "a",
+                Items = [a1, a2]
+            },
+            new ExperienceItemGroup
+            {
+                Id = "b",
+                Items = [b1, b2]
+            });
 
         var ordered = list.OrderItems([b1, a1, ungrouped, b2, a2]);
 
         Assert.Equal(
-            ["b1", "b2", "a1", "a2", "ungrouped"],
-            ordered.Select(item => item.Text.ToString()));
+            expected: ["b1", "b2", "a1", "a2", "ungrouped"],
+            actual: ordered.Select(item => item.Text.ToString()));
     }
 
     [Fact]
     public void OrderItems_PartialGroupSelectionDoesNotAddMembers()
     {
-        var a1 = Item(Text("a1"));
-        var other = Item(Text("other"));
-        var a2 = Item(Text("a2"));
+        var a1 = Item("a1");
+        var other = Item("other");
+        var a2 = Item("a2");
         var list = List(
             [a1, other, a2],
-            new ExperienceItemGroup { Id = "a", Items = [a1, a2] });
+            new ExperienceItemGroup
+            {
+                Id = "a",
+                Items = [a1, a2]
+            });
 
         var ordered = list.OrderItems([other, a2]);
 
-        Assert.Equal(["other", "a2"], ordered.Select(item => item.Text.ToString()));
+        Assert.Equal(expected: ["other", "a2"], actual: ordered.Select(item => item.Text.ToString()));
     }
 
     [Fact]
     public void OrderItems_GroupInterleavingConstraintThrowsClearConflict()
     {
-        var a1 = Item(Text("a1"));
+        var a1 = Item("a1");
         var middle = new ExperienceListItem
         {
             Text = RichText.Create($"{Text("middle")}"),
-            Order = new() { After = [a1] },
+            Order = new()
+            {
+                After = [a1]
+            },
         };
         var a2 = new ExperienceListItem
         {
             Text = RichText.Create($"{Text("a2")}"),
-            Order = new() { After = [middle] },
+            Order = new()
+            {
+                After = [middle]
+            },
         };
         var list = List(
             [a1, middle, a2],
-            new ExperienceItemGroup { Id = "a", Items = [a1, a2] });
+            new ExperienceItemGroup
+            {
+                Id = "a",
+                Items = [a1, a2]
+            });
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             list.OrderItems([a1, middle, a2]));
 
-        Assert.Contains("interleave", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("group", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: "interleave", actualString: exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: "group", actualString: exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void OrderItems_RejectsForeignAndMultiplyGroupedItems()
     {
-        var member = Item(Text("member"));
-        var foreign = Item(Text("foreign"));
+        var member = Item("member");
+        var foreign = Item("foreign");
         var foreignList = List(
             [member],
-            new ExperienceItemGroup { Id = "foreign", Items = [foreign] });
+            new ExperienceItemGroup
+            {
+                Id = "foreign",
+                Items = [foreign]
+            });
+        var foreignException = Assert.Throws<InvalidExperienceListConfigurationException>(() =>
+            foreignList.OrderItems([member]));
         Assert.Contains(
-            "does not belong",
-            Assert.Throws<InvalidOperationException>(() =>
-                foreignList.OrderItems([member])).Message,
+            expectedSubstring: "does not belong",
+            actualString: foreignException.Message,
             StringComparison.Ordinal);
 
         var duplicateList = List(
             [member],
-            new ExperienceItemGroup { Id = "one", Items = [member] },
-            new ExperienceItemGroup { Id = "two", Items = [member] });
+            new ExperienceItemGroup
+            {
+                Id = "one",
+                Items = [member]
+            },
+            new ExperienceItemGroup
+            {
+                Id = "two",
+                Items = [member]
+            });
+        var duplicateException = Assert.Throws<InvalidOperationException>(() =>
+            duplicateList.OrderItems([member]));
         Assert.Contains(
-            "more than one",
-            Assert.Throws<InvalidOperationException>(() =>
-                duplicateList.OrderItems([member])).Message,
+            expectedSubstring: "more than one",
+            actualString: duplicateException.Message,
             StringComparison.Ordinal);
     }
 
     [Fact]
     public void AllEvents_OrderAfterOrdersItemsWithoutChangingSelection()
     {
-        var predecessor = Item(Text("predecessor"));
+        var predecessor = Item("predecessor");
         var ordered = new ExperienceListItem
         {
             Text = RichText.Create($"{Text("ordered")}"),
@@ -108,7 +144,7 @@ public sealed class ExperienceListSorterTests
         {
             Title = "test",
             Place = new("test"),
-            DateRange = DateRange.Completed(new(Year: 2024), new(Year: 2025)),
+            DateRange = CompletedRange(startYear: 2024, endYear: 2025),
             Items = [ordered, predecessor],
             Type = ExperienceType.Job,
         };
@@ -118,14 +154,14 @@ public sealed class ExperienceListSorterTests
             .Select(x => x.Text.ToString()!)
             .ToArray();
 
-        Assert.Equal(new[] { "predecessor", "ordered" }, texts);
+        Assert.Equal(expected: new[] { "predecessor", "ordered" }, actual: texts);
     }
 
     [Fact]
     public void AllEvents_SelectedFrontItemAppearsFirst()
     {
-        var ordinary = Item(Text("ordinary"));
-        var front = FrontItem(Text("front"));
+        var ordinary = Item("ordinary");
+        var front = FrontItem("front");
         var list = List(ordinary, front);
 
         var texts = Assert.Single(new[] { list }.AllEvents())
@@ -133,13 +169,13 @@ public sealed class ExperienceListSorterTests
             .Select(x => x.Text.ToString()!)
             .ToArray();
 
-        Assert.Equal(new[] { "front", "ordinary" }, texts);
+        Assert.Equal(expected: new[] { "front", "ordinary" }, actual: texts);
     }
 
     [Fact]
     public void AllEvents_ExplicitRelationshipCanReorderFrontItems()
     {
-        var secondFront = FrontItem(Text("second front"));
+        var secondFront = FrontItem("second front");
         var firstFront = new ExperienceListItem
         {
             Text = RichText.Create($"{Text("first front")}"),
@@ -152,7 +188,7 @@ public sealed class ExperienceListSorterTests
         var list = List(
             firstFront,
             secondFront,
-            Item(Text("ordinary")));
+            Item("ordinary"));
 
         var texts = Assert.Single(new[] { list }.AllEvents())
             .SubItems
@@ -160,16 +196,16 @@ public sealed class ExperienceListSorterTests
             .ToArray();
 
         Assert.Equal(
-            new[] { "second front", "first front", "ordinary" },
-            texts);
+            expected: new[] { "second front", "first front", "ordinary" },
+            actual: texts);
     }
 
     [Fact]
     public void AllEvents_MutuallyExclusiveItemsKeepFirstDeclaration()
     {
-        var first = Item(Text("first"));
-        var excluded = Item(Text("excluded"));
-        var unrelated = Item(Text("unrelated"));
+        var first = Item("first");
+        var excluded = Item("excluded");
+        var unrelated = Item("unrelated");
         var list = List(first, excluded, unrelated);
         list = new ExperienceList
         {
@@ -192,14 +228,14 @@ public sealed class ExperienceListSorterTests
             .Select(static item => item.Text.ToString())
             .ToArray();
 
-        Assert.Equal(new[] { "first", "unrelated" }, texts);
+        Assert.Equal(expected: new[] { "first", "unrelated" }, actual: texts);
     }
 
     [Fact]
     public void AllEvents_OmitsItemWhoseDependencyWasExcluded()
     {
-        var winner = Item(Text("winner"));
-        var excludedDependency = Item(Text("excluded dependency"));
+        var winner = Item("winner");
+        var excludedDependency = Item("excluded dependency");
         var dependent = new ExperienceListItem
         {
             Text = RichText.Create($"{Text("dependent")}"),
@@ -227,7 +263,7 @@ public sealed class ExperienceListSorterTests
             .Select(static item => item.Text.ToString())
             .ToArray();
 
-        Assert.Equal(new[] { "winner" }, texts);
+        Assert.Equal(expected: new[] { "winner" }, actual: texts);
     }
 
     [Fact]
@@ -236,49 +272,50 @@ public sealed class ExperienceListSorterTests
         var tag = new Tag("match");
 
         var texts = SelectTexts(
-            tags: WeightedTags.Create([(tag, 1)]),
+            tags: WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]),
             budget: 1,
             scoreLowerBound: 0,
             mmr: MmrOptions.Default,
             items:
             [
-                FrontItem(Text("front")),
-                Item(Text("selected"), (tag, 10)),
+                FrontItem("front"),
+                TaggedItem("selected", tag, 10),
             ]);
 
-        Assert.Equal(new[] { "selected" }, texts);
+        Assert.Equal(expected: new[] { "selected" }, actual: texts);
     }
 
     [Fact]
     public void Search_MultipleFrontItemsFormStableDeclarationOrderPrefix()
     {
         var tag = new Tag("match");
+        var mmr = new MmrOptions(
+            RelevanceWeight: 1,
+            SaturationQuota: 1,
+            SaturationPenalty: 0);
 
         var texts = SelectTexts(
-            tags: WeightedTags.Create([(tag, 1)]),
+            tags: WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]),
             budget: 3,
             scoreLowerBound: 0,
-            mmr: new(
-                RelevanceWeight: 1,
-                SaturationQuota: 1,
-                SaturationPenalty: 0),
+            mmr: mmr,
             items:
             [
-                FrontItem(Text("front-first"), (tag, 8)),
-                Item(Text("ordinary"), (tag, 10)),
-                FrontItem(Text("front-second"), (tag, 9)),
+                FrontTaggedItem("front-first", tag, 8),
+                TaggedItem("ordinary", tag, 10),
+                FrontTaggedItem("front-second", tag, 9),
             ]);
 
         Assert.Equal(
-            new[] { "front-first", "front-second", "ordinary" },
-            texts);
+            expected: new[] { "front-first", "front-second", "ordinary" },
+            actual: texts);
     }
 
     [Fact]
     public void Search_ContradictoryFrontAndAfterRelationshipsThrowCycle()
     {
         var tag = new Tag("match");
-        var ordinary = Item(Text("ordinary"), (tag, 10));
+        var ordinary = TaggedItem("ordinary", tag, 10);
         var front = new ExperienceListItem
         {
             Text = RichText.Create($"{Text("front")}"),
@@ -292,15 +329,15 @@ public sealed class ExperienceListSorterTests
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             SelectTexts(
-                tags: WeightedTags.Create([(tag, 1)]),
+                tags: WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]),
                 budget: 2,
                 scoreLowerBound: 0,
                 mmr: MmrOptions.Default,
                 items: [ordinary, front]));
 
         Assert.Contains(
-            "Cycle detected in ordering relationships",
-            exception.Message,
+            expectedSubstring: "Cycle detected in ordering relationships",
+            actualString: exception.Message,
             StringComparison.Ordinal);
     }
 
@@ -317,8 +354,8 @@ public sealed class ExperienceListSorterTests
         // With pure relevance, MMR ignores redundancy and saturation, so the
         // three highest raw scores all come from the same tag cluster.
         Assert.Equal(
-            new[] { "repeated-best", "repeated-second", "repeated-third" },
-            selectedText);
+            expected: new[] { "repeated-best", "repeated-second", "repeated-third" },
+            actual: selectedText);
     }
 
     [Fact]
@@ -333,7 +370,7 @@ public sealed class ExperienceListSorterTests
 
         // Quota 1 makes the second "a" item saturated. Even though it has a
         // higher raw score than "different", the different tag should win.
-        Assert.Equal(new[] { "repeated-best", "different" }, selectedText);
+        Assert.Equal(expected: new[] { "repeated-best", "different" }, actual: selectedText);
     }
 
     [Fact]
@@ -349,8 +386,8 @@ public sealed class ExperienceListSorterTests
         // Quota 2 allows one repeated "a" item. The third repeated item is the
         // first one over quota, so selection switches to the different tag.
         Assert.Equal(
-            new[] { "repeated-best", "repeated-second", "different" },
-            selectedText);
+            expected: new[] { "repeated-best", "repeated-second", "different" },
+            actual: selectedText);
     }
 
     [Fact]
@@ -366,7 +403,7 @@ public sealed class ExperienceListSorterTests
 
         // ScoreLowerBound filters out "different" before MMR runs because its
         // raw score is 5, so the selector must keep the next eligible repeat.
-        Assert.Equal(new[] { "repeated-best", "repeated-second" }, selectedText);
+        Assert.Equal(expected: new[] { "repeated-best", "repeated-second" }, actual: selectedText);
     }
 
     [Fact]
@@ -374,24 +411,30 @@ public sealed class ExperienceListSorterTests
     {
         var query = new Tag("query");
         var related = new Tag("related");
-        var tags = BuildTagsDatabase(tags =>
+        var tags = BuildTagsDatabase(
+            tags =>
         {
-            tags.Query.IsIncludedIn(tags.Bridge).By(0.8f).WhichIsIncludedInIt().By(0.8f);
-            tags.Bridge.IsIncludedIn(tags.Related).By(0.8f).WhichIsIncludedInIt().By(0.8f);
+            tags.Query.IsIncludedIn(tags.Bridge)
+                    .By(0.8f)
+                    .WhichIsIncludedInIt()
+                    .By(0.8f);
+            tags.Bridge.IsIncludedIn(tags.Related)
+                    .By(0.8f)
+                    .WhichIsIncludedInIt()
+                    .By(0.8f);
         });
 
+        var relatedItem = TaggedItem("related-item", related, 10);
         var selectedText = SelectTexts(
-            tags: tags.Weighted([(query, 1f)]),
+            tags: tags.Weighted([new ConfiguredTagWeight(query, 1f)]),
             budget: 1,
             scoreLowerBound: 5,
             mmr: MmrOptions.Default,
-            items: [
-                Item(Text("related-item"), (related, 10)),
-            ]);
+            items: [relatedItem]);
 
         // TagsDatabase.Weighted is the parameter source that expands "query"
         // through "bridge" into "related", so this non-exact item still passes.
-        Assert.Equal(new[] { "related-item" }, selectedText);
+        Assert.Equal(expected: new[] { "related-item" }, actual: selectedText);
     }
 
     [Fact]
@@ -399,28 +442,37 @@ public sealed class ExperienceListSorterTests
     {
         var selectedTag = new Tag("selected");
         var newTag = new Tag("new");
+        var mmr = new MmrOptions(
+            RelevanceWeight: 0.6f,
+            SaturationQuota: 1,
+            SaturationPenalty: 0.2f);
+        var selectedBest = TaggedItem("selected-best", selectedTag, 10);
+        var selectedRef = new TagReference(selectedTag, 1);
+        var newTagRef = new TagReference(newTag, 8);
+        var overlapPlusNew = Item(
+            "overlap-plus-new",
+            selectedRef,
+            newTagRef);
+        var onlyNewWeaker = TaggedItem("only-new-weaker", newTag, 4);
 
         var selectedText = SelectTexts(
             tags: WeightedTags.Create([
-                (selectedTag, 1),
-                (newTag, 1),
+                new ConfiguredTagWeight(selectedTag, 1),
+                new ConfiguredTagWeight(newTag, 1),
             ]),
             budget: 2,
             scoreLowerBound: 0,
-            mmr: new(
-                RelevanceWeight: 0.6f,
-                SaturationQuota: 1,
-                SaturationPenalty: 0.2f),
+            mmr: mmr,
             items: [
-                Item(Text("selected-best"), (selectedTag, 10)),
-                Item(Text("overlap-plus-new"), (selectedTag, 1), (newTag, 8)),
-                Item(Text("only-new-weaker"), (newTag, 4)),
+                selectedBest,
+                overlapPlusNew,
+                onlyNewWeaker,
             ]);
 
         // "overlap-plus-new" shares an already-selected tag, so redundancy and
         // saturation lower its MMR score. They do not exclude it, and its high
         // new-tag score still beats the weaker clean alternative.
-        Assert.Equal(new[] { "selected-best", "overlap-plus-new" }, selectedText);
+        Assert.Equal(expected: new[] { "selected-best", "overlap-plus-new" }, actual: selectedText);
     }
 
     private static string[] SelectTexts(
@@ -431,15 +483,15 @@ public sealed class ExperienceListSorterTests
         var tagA = new Tag("a");
         var tagB = new Tag("b");
 
-        var repeatedBest = Item(Text("repeated-best"), (tagA, 10));
-        var repeatedSecond = Item(Text("repeated-second"), (tagA, 9));
-        var repeatedThird = Item(Text("repeated-third"), (tagA, 8));
-        var different = Item(Text("different"), (tagB, 5));
+        var repeatedBest = TaggedItem("repeated-best", tagA, 10);
+        var repeatedSecond = TaggedItem("repeated-second", tagA, 9);
+        var repeatedThird = TaggedItem("repeated-third", tagA, 8);
+        var different = TaggedItem("different", tagB, 5);
 
         return SelectTexts(
             tags: WeightedTags.Create([
-                (tagA, 1),
-                (tagB, 1),
+                new ConfiguredTagWeight(tagA, 1),
+                new ConfiguredTagWeight(tagB, 1),
             ]),
             budget: budget,
             scoreLowerBound: scoreLowerBound,
@@ -473,7 +525,9 @@ public sealed class ExperienceListSorterTests
                 options.ItemBudget = budget;
                 options.ScoreLowerBound = scoreLowerBound;
             });
-        var events = builder.Build().Run([list], NoOpProgressReporter.Instance).Get(key);
+        var events = builder.Build()
+            .Run([list], NoOpProgressReporter.Instance)
+            .Get(key);
 
         return Assert.Single(events)
             .SubItems
@@ -484,10 +538,13 @@ public sealed class ExperienceListSorterTests
     private static TagsDatabase BuildTagsDatabase(Action<TestTagBuilders> configure)
     {
         var builder = new TagsDatabaseBuilder();
+        var query = builder.Tag("query");
+        var bridge = builder.Tag("bridge");
+        var related = builder.Tag("related");
         var tags = new TestTagBuilders(
-            builder.Tag("query"),
-            builder.Tag("bridge"),
-            builder.Tag("related"));
+            Query: query,
+            Bridge: bridge,
+            Related: related);
 
         configure(tags);
         var result = builder.Build();
@@ -501,32 +558,58 @@ public sealed class ExperienceListSorterTests
         TagBuilder Related);
 
     private static ExperienceListItem Item(
-        IRichTextNode text,
-        params (Tag Tag, int Score)[] tags)
+        string text,
+        params TagReference[] tags)
     {
-        var tagReferences = tags
-            .Select(x => new TagReference(x.Tag, x.Score))
-            .ToImmutableArray();
+        var richText = Text(text);
+        return RichTextItem(richText, tags);
+    }
 
+    private static ExperienceListItem TaggedItem(
+        string text,
+        Tag tag,
+        int score)
+    {
+        var richText = Text(text);
+        var tagReference = new TagReference(tag, score);
+        return RichTextItem(richText, tagReference);
+    }
+
+    private static ExperienceListItem RichTextItem(
+        IRichTextNode text,
+        params TagReference[] tags)
+    {
         return new()
         {
             Text = RichText.Create($"{text}"),
-            Tags = tagReferences,
+            Tags = tags.ToImmutableArray(),
         };
     }
 
-    private static ExperienceListItem FrontItem(
-        IRichTextNode text,
-        params (Tag Tag, int Score)[] tags)
+    private static ExperienceListItem FrontItem(string text)
     {
-        var tagReferences = tags
-            .Select(x => new TagReference(x.Tag, x.Score))
-            .ToImmutableArray();
+        var richText = Text(text);
+        return FrontRichTextItem(richText);
+    }
 
+    private static ExperienceListItem FrontTaggedItem(
+        string text,
+        Tag tag,
+        int score)
+    {
+        var richText = Text(text);
+        var tagReference = new TagReference(tag, score);
+        return FrontRichTextItem(richText, tagReference);
+    }
+
+    private static ExperienceListItem FrontRichTextItem(
+        IRichTextNode text,
+        params TagReference[] tags)
+    {
         return new()
         {
             Text = RichText.Create($"{text}"),
-            Tags = tagReferences,
+            Tags = tags.ToImmutableArray(),
             Order = new()
             {
                 Move = ItemMove.ToFront,
@@ -541,7 +624,7 @@ public sealed class ExperienceListSorterTests
         {
             Title = "test",
             Place = new("test"),
-            DateRange = DateRange.Completed(new(Year: 2024), new(Year: 2025)),
+            DateRange = CompletedRange(startYear: 2024, endYear: 2025),
             Items = items.ToImmutableArray(),
             Type = ExperienceType.Job,
         };
@@ -555,11 +638,18 @@ public sealed class ExperienceListSorterTests
         {
             Title = "test",
             Place = new("test"),
-            DateRange = DateRange.Completed(new(Year: 2024), new(Year: 2025)),
+            DateRange = CompletedRange(startYear: 2024, endYear: 2025),
             Items = items.ToImmutableArray(),
             ItemGroups = groups.ToImmutableArray(),
             Type = ExperienceType.Job,
         };
+    }
+
+    private static DateRange CompletedRange(int startYear, int endYear)
+    {
+        var startDate = new OptionalDateParts(Year: startYear);
+        var endDate = new OptionalDateParts(Year: endYear);
+        return DateRange.Completed(start: startDate, end: endDate);
     }
 
     private static IRichTextNode Text(string text)

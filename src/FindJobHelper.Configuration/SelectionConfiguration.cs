@@ -175,8 +175,12 @@ public sealed class SelectionOptionsConfiguration
             {
                 return false;
             }
+            if (MinItemBudget > itemBudget)
+            {
+                return true;
+            }
 
-            return MinItemBudget > itemBudget;
+            return false;
         }
     }
 

@@ -92,7 +92,7 @@ public readonly record struct OverlapScore : ISpanFormattable
     {
         if (value > 1.0f || value <= 0)
         {
-            throw new ArgumentException("Must be between 0 and 1", nameof(value));
+            throw new ArgumentException(message: "Must be between 0 and 1", paramName: nameof(value));
         }
         return new(value);
     }
@@ -128,12 +128,15 @@ public sealed class TagBuilder
     /// </summary>
     public TagBuilderOverlapClause IsIncludedIn(TagBuilder other)
     {
-        return new(new(this, other));
+        return new(new(self: this, other: other));
     }
 
     public void SameAs(TagBuilder other)
     {
-        IsIncludedIn(other).Fully().WhichIsIncludedInIt().Fully();
+        IsIncludedIn(other)
+            .Fully()
+            .WhichIsIncludedInIt()
+            .Fully();
     }
 }
 
@@ -221,7 +224,8 @@ public sealed class TagsDatabaseBuilder
         var t = AddTag(new(name));
         foreach (var x in aliases)
         {
-            t.SameAs(AddTag(new(x)));
+            var alias = AddTag(new(x));
+            t.SameAs(alias);
         }
         return t;
     }
@@ -254,17 +258,23 @@ public sealed class TagsDatabaseBuilder
     {
         public TagPath GetPath(Node a, Node b, Node c)
         {
-            if (HasDuplicateNodes(a, b, c))
+            if (HasDuplicateNodes(a: a, b: b, c: c))
             {
                 Debug.Fail("Must pass all different options");
             }
+            var tagA = GetTag(a);
+            var tagB = GetTag(b);
+            var tagC = GetTag(c);
+            var ab = GetOverlap(a: a, b: b);
+            var bc = GetOverlap(a: b, b: c);
+            var ac = GetOverlap(a: a, b: c);
             return new(
-                A: GetTag(a),
-                B: GetTag(b),
-                C: GetTag(c),
-                AB: GetOverlap(a, b),
-                BC: GetOverlap(b, c),
-                AC: GetOverlap(a, c));
+                A: tagA,
+                B: tagB,
+                C: tagC,
+                AB: ab,
+                BC: bc,
+                AC: ac);
 
             static bool HasDuplicateNodes(Node a, Node b, Node c)
             {
@@ -276,8 +286,12 @@ public sealed class TagsDatabaseBuilder
                 {
                     return true;
                 }
+                if (a == c)
+                {
+                    return true;
+                }
 
-                return a == c;
+                return false;
             }
         }
 
@@ -437,12 +451,12 @@ public sealed class TagsDatabaseBuilder
                 const Node b = Node.B;
                 const Node c = Node.C;
 
-                Handle(x.GetPath(a, b, c));
-                Handle(x.GetPath(a, c, b));
-                Handle(x.GetPath(b, c, a));
-                Handle(x.GetPath(b, a, c));
-                Handle(x.GetPath(c, a, b));
-                Handle(x.GetPath(c, b, a));
+                Handle(x.GetPath(a: a, b: b, c: c));
+                Handle(x.GetPath(a: a, b: c, c: b));
+                Handle(x.GetPath(a: b, b: c, c: a));
+                Handle(x.GetPath(a: b, b: a, c: c));
+                Handle(x.GetPath(a: c, b: a, c: b));
+                Handle(x.GetPath(a: c, b: b, c: a));
             }
 
             bool minMaxChanged = context.MinMaxChanged();
@@ -519,7 +533,7 @@ public sealed class TagsDatabaseBuilder
 
         void Handle(TagPath x)
         {
-            var minac = MinAC(x.AB, x.BC);
+            var minac = MinAC(ab: x.AB, bc: x.BC);
             if (minac == OverlapDict.NoneValue)
             {
                 return;
@@ -539,7 +553,7 @@ public sealed class TagsDatabaseBuilder
             {
                 case MissingOverlapBehavior.Error:
                     {
-                        if (Less(x.AC, minac))
+                        if (Less(a: x.AC, b: minac))
                         {
                             TransitivityError();
                         }
@@ -560,7 +574,7 @@ public sealed class TagsDatabaseBuilder
                                 v = minac;
                             }
                         }
-                        else if (Less(x.AC, minac))
+                        else if (Less(a: x.AC, b: minac))
                         {
                             TransitivityError();
                         }
@@ -628,15 +642,17 @@ public sealed class TagsDatabaseBuilder
                         }
 
                         var bnodes = context.Overlaps[b];
+                        var bc = bnodes.GetValueOrNone(c);
+                        var ba = bnodes.GetValueOrNone(a);
                         yield return new(
                             A: a,
                             B: b,
                             C: c,
                             AB: ab,
-                            BC: bnodes.GetValueOrNone(c),
+                            BC: bc,
                             AC: ac,
                             CA: ca,
-                            BA: bnodes.GetValueOrNone(a),
+                            BA: ba,
                             CB: cb);
                     }
                 }
@@ -734,7 +750,7 @@ public sealed class TagsDatabase
             }
         }
 
-        throw new InvalidOperationException($"Not found tag {tag.Name}");
+        throw TagNotFoundException.ForName(tag);
     }
 }
 
@@ -763,17 +779,17 @@ public static class TagsDatabaseExtensions
 
     extension(TagsDatabase self)
     {
-        public WeightedTags Weighted(ReadOnlySpan<(string Tag, float Weight)> inputs)
+        public WeightedTags Weighted(ReadOnlySpan<NamedTagWeight> inputs)
         {
-            var converted = new (Tag Tag, float Weight)[inputs.Length];
+            var converted = new ConfiguredTagWeight[inputs.Length];
             for (int i = 0; i < inputs.Length; i++)
             {
-                converted[i] = (new Tag(inputs[i].Tag), inputs[i].Weight);
+                converted[i] = new(new Tag(inputs[i].Tag), inputs[i].Weight);
             }
             return self.Weighted(converted);
         }
 
-        public WeightedTags Weighted(ReadOnlySpan<(Tag Tag, float Weight)> inputs)
+        public WeightedTags Weighted(ReadOnlySpan<ConfiguredTagWeight> inputs)
         {
             var aliases = AliasCanonicals();
             var groupBuilders = new Dictionary<Tag, RequiredGroupBuilder>();
@@ -820,8 +836,8 @@ public static class TagsDatabaseExtensions
                             * group.MaximumWeight,
                         group,
                         isDirect: AreAliases(
-                            group.CanonicalTag,
-                            link.OtherTag));
+                            left: group.CanonicalTag,
+                            right: link.OtherTag));
                 }
             }
 
@@ -837,8 +853,8 @@ public static class TagsDatabaseExtensions
                             var origins = x.Origins.ToImmutableArray();
                             return new WeightedTagProjection(
                                 x.TargetTag,
-                                x.MaximumCoefficient,
-                                directCoefficient,
+                                maximumCoefficient: x.MaximumCoefficient,
+                                maximumDirectCoefficient: directCoefficient,
                                 origins);
                         }),
                 ]);
@@ -885,14 +901,14 @@ public static class TagsDatabaseExtensions
                             break;
                         }
 
-                        if (AreAliases(earlierTag, tag))
+                        if (AreAliases(left: earlierTag, right: tag))
                         {
                             canonical = ret[earlierTag];
                             break;
                         }
                     }
 
-                    ret.Add(tag, canonical);
+                    ret.Add(key: tag, value: canonical);
                 }
 
                 return ret;
@@ -907,7 +923,12 @@ public static class TagsDatabaseExtensions
                 }
 
                 var rightOverlap = self.RelationsOf(right).GetOverlapWith(left);
-                return rightOverlap == OverlapScore.Full;
+                if (rightOverlap == OverlapScore.Full)
+                {
+                    return true;
+                }
+
+                return false;
             }
         }
 
@@ -915,7 +936,7 @@ public static class TagsDatabaseExtensions
         {
             if (!self.TagsGraph.TryGetValue(tag, out var x))
             {
-                throw new InvalidOperationException($"Not found tag {tag}");
+                throw TagNotFoundException.ForTag(tag);
             }
             return x;
         }
@@ -925,7 +946,7 @@ public static class TagsDatabaseExtensions
             var resolved = self.Resolve(tag);
             if (!self.TagsGraph.TryGetValue(resolved, out var x))
             {
-                throw new InvalidOperationException($"Not found tag {tag.Name}");
+                throw TagNotFoundException.ForName(tag);
             }
             return new(resolved, x);
         }
@@ -963,11 +984,11 @@ public static class TagsDatabaseExtensions
                 var directMatchBonus = directMatchBoost.Apply(directContribution);
                 matches.Add(new(
                     projection,
-                    evidenceScore,
-                    baseContribution,
-                    directContribution,
-                    directMatchBonus,
-                    baseContribution + directMatchBonus));
+                    evidenceScore: evidenceScore,
+                    baseContribution: baseContribution,
+                    directContribution: directContribution,
+                    directMatchBonus: directMatchBonus,
+                    relevanceContribution: baseContribution + directMatchBonus));
                 foreach (var origin in projection.Origins)
                 {
                     var contribution = evidenceScore * origin.Coefficient;
@@ -1044,8 +1065,9 @@ public static class TagDatabaseSerializer
             .Select(static tag => new Tag(tag.Name))
             .ToImmutableArray();
         var tagsByName = declarationOrder.ToDictionary(
-            static tag => tag.Name,
-            StringComparer.OrdinalIgnoreCase);
+            keySelector: static tag => tag.Name,
+            elementSelector: static tag => tag,
+            comparer: StringComparer.OrdinalIgnoreCase);
         var graph = serialized.Tags
             .Select(tag =>
             {
@@ -1054,8 +1076,7 @@ public static class TagDatabaseSerializer
                     {
                         if (!tagsByName.TryGetValue(relation.OtherTag, out var otherTag))
                         {
-                            throw new JsonException(
-                                $"Tag relation references unknown tag '{relation.OtherTag}'.");
+                            throw UnknownTagRelationException.Create(relation.OtherTag);
                         }
 
                         var score = OverlapScore.Create(relation.Overlap);
@@ -1089,16 +1110,59 @@ public abstract class KnownTags<T>
 {
     protected KnownTags<U> MapImpl<U>(Func<T, U> f)
     {
-        var retType = GetType().GetGenericTypeDefinition().MakeGenericType(typeof(U));
+        var retType = GetType()
+            .GetGenericTypeDefinition()
+            .MakeGenericType(typeof(U));
         var ret = Activator.CreateInstance(retType);
         var source = this.GetType().GetProperties();
         var target = retType.GetProperties();
         int len = source.Length;
         for (int i = 0; i < len; i++)
         {
-            var val = f((T) source[i].GetValue(this)!);
-            target[i].SetValue(ret, val);
+            var sourceValue = (T) source[i].GetValue(this)!;
+            var val = f(sourceValue);
+            target[i].SetValue(obj: ret, value: val);
         }
         return (KnownTags<U>) ret!;
+    }
+}
+
+internal sealed class TagNotFoundException : InvalidOperationException
+{
+    private TagNotFoundException(Tag tag, string message)
+        : base(message)
+    {
+        Tag = tag;
+    }
+
+    public Tag Tag { get; }
+
+    public static TagNotFoundException ForName(Tag tag)
+    {
+        var message = $"Not found tag {tag.Name}";
+        return new(tag: tag, message: message);
+    }
+
+    public static TagNotFoundException ForTag(Tag tag)
+    {
+        var message = $"Not found tag {tag}";
+        return new(tag: tag, message: message);
+    }
+}
+
+internal sealed class UnknownTagRelationException : JsonException
+{
+    private UnknownTagRelationException(string otherTag, string message)
+        : base(message)
+    {
+        OtherTag = otherTag;
+    }
+
+    public string OtherTag { get; }
+
+    public static UnknownTagRelationException Create(string otherTag)
+    {
+        var message = $"Tag relation references unknown tag '{otherTag}'.";
+        return new(otherTag: otherTag, message: message);
     }
 }

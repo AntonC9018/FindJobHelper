@@ -13,38 +13,38 @@ public sealed class MarkdownConverterTests
         };
 
         Assert.Equal(
-            @"\\\`\*\_\{\}\[\]\(\)\<\>\#\+\-\.\!\|",
-            text.ToMarkdownString());
+            expected: @"\\\`\*\_\{\}\[\]\(\)\<\>\#\+\-\.\!\|",
+            actual: text.ToMarkdownString());
     }
 
     [Fact]
     public void RendersBoldAndItalic()
     {
-        Assert.Equal(
-            "**bold**",
-            RichTextFactory.Styled("bold", StyleFlags.Bold).ToMarkdownString());
-        Assert.Equal(
-            "*italic*",
-            RichTextFactory.Styled("italic", StyleFlags.Italic).ToMarkdownString());
+        var boldMarkdown = RichTextFactory.Styled("bold", StyleFlags.Bold)
+            .ToMarkdownString();
+        var italicMarkdown = RichTextFactory.Styled("italic", StyleFlags.Italic)
+            .ToMarkdownString();
+        Assert.Equal(expected: "**bold**", actual: boldMarkdown);
+        Assert.Equal(expected: "*italic*", actual: italicMarkdown);
     }
 
     [Fact]
     public void DoesNotEscapeMarkdownPunctuationInsideCode()
     {
         Assert.Equal(
-            "`code *_[]()`",
-            RichTextFactory.Code("code *_[]()").ToMarkdownString());
+            expected: "`code *_[]()`",
+            actual: RichTextFactory.Code("code *_[]()").ToMarkdownString());
     }
 
     [Fact]
     public void UsesFenceLongerThanBacktickRunsInsideCode()
     {
         Assert.Equal(
-            "```a``b```",
-            RichTextFactory.Code("a``b").ToMarkdownString());
+            expected: "```a``b```",
+            actual: RichTextFactory.Code("a``b").ToMarkdownString());
         Assert.Equal(
-            "`` `edge` ``",
-            RichTextFactory.Code("`edge`").ToMarkdownString());
+            expected: "`` `edge` ``",
+            actual: RichTextFactory.Code("`edge`").ToMarkdownString());
     }
 
     [Fact]
@@ -54,19 +54,19 @@ public sealed class MarkdownConverterTests
             "a*b",
             StyleFlags.Bold | StyleFlags.Italic | StyleFlags.Code);
 
-        Assert.Equal("***`a*b`***", text.ToMarkdownString());
+        Assert.Equal(expected: "***`a*b`***", actual: text.ToMarkdownString());
     }
 
     [Fact]
     public void WrapsAbsoluteLinkDestinationInAngleBrackets()
     {
         var link = RichTextFactory.Href(
-            "https://example.test/path_(one)?first=1&second=two",
-            "label");
+            url: "https://example.test/path_(one)?first=1&second=two",
+            rt: "label");
 
         Assert.Equal(
-            "[label](<https://example.test/path_(one)?first=1&second=two>)",
-            link.ToMarkdownString());
+            expected: "[label](<https://example.test/path_(one)?first=1&second=two>)",
+            actual: link.ToMarkdownString());
     }
 
     [Fact]
@@ -77,8 +77,8 @@ public sealed class MarkdownConverterTests
             RichTextFactory.Bold("styled label"));
 
         Assert.Equal(
-            "[**styled label**](<https://example.test/>)",
-            link.ToMarkdownString());
+            expected: "[**styled label**](<https://example.test/>)",
+            actual: link.ToMarkdownString());
     }
 
     [Fact]
@@ -88,11 +88,14 @@ public sealed class MarkdownConverterTests
         {
             Items =
             [
-                new PlainText { Text = "a*b " },
+                new PlainText
+                {
+                Text = "a*b "
+                },
                 RichTextFactory.Bold("c_d"),
             ],
         };
 
-        Assert.Equal(@"a\*b **c\_d**", text.ToMarkdownString());
+        Assert.Equal(expected: @"a\*b **c\_d**", actual: text.ToMarkdownString());
     }
 }

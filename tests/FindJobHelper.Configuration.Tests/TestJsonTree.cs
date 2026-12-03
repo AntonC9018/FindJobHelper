@@ -22,8 +22,8 @@ internal sealed class TestJsonTree
 
     public TestJsonTree Set(string path, JsonNode? value)
     {
-        var (parent, propertyName) = ResolveParent(path);
-        parent[propertyName] = value;
+        var target = ResolveParent(path);
+        target.Parent[target.PropertyName] = value;
         return this;
     }
 
@@ -34,8 +34,8 @@ internal sealed class TestJsonTree
 
     public TestJsonTree Remove(string path)
     {
-        var (parent, propertyName) = ResolveParent(path);
-        parent.Remove(propertyName);
+        var target = ResolveParent(path);
+        target.Parent.Remove(target.PropertyName);
         return this;
     }
 
@@ -56,13 +56,12 @@ internal sealed class TestJsonTree
 
     private JsonNode Node(string path)
     {
-        var (parent, propertyName) = ResolveParent(path);
-        return parent[propertyName]
-            ?? throw new InvalidOperationException(
-                $"Test JSON path '{path}' does not contain a value.");
+        var target = ResolveParent(path);
+        return target.Parent[target.PropertyName]
+            ?? throw TestJsonTreePathException.MissingValue(path);
     }
 
-    private (JsonObject Parent, string PropertyName) ResolveParent(string path)
+    private ResolvedPropertyTarget ResolveParent(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -86,12 +85,42 @@ internal sealed class TestJsonTree
                 continue;
             }
 
-            current = child as JsonObject
-                ?? throw new InvalidOperationException(
-                    $"Test JSON path '{string.Join('.', segments.Take(index + 1))}' " +
-                    "does not contain an object.");
+            if (child is not JsonObject childObject)
+            {
+                var segmentPath = string.Join('.', segments.Take(index + 1));
+                throw TestJsonTreePathException.NotAnObject(segmentPath);
+            }
+
+            current = childObject;
         }
 
-        return (current, segments[^1]);
+        return new(Parent: current, PropertyName: segments[^1]);
+    }
+
+    private readonly record struct ResolvedPropertyTarget(
+        JsonObject Parent,
+        string PropertyName);
+
+    private sealed class TestJsonTreePathException : InvalidOperationException
+    {
+        private TestJsonTreePathException(string message, string jsonPath)
+            : base(message)
+        {
+            JsonPath = jsonPath;
+        }
+
+        public string JsonPath { get; }
+
+        public static TestJsonTreePathException MissingValue(string path)
+        {
+            var message = $"Test JSON path '{path}' does not contain a value.";
+            return new TestJsonTreePathException(message: message, jsonPath: path);
+        }
+
+        public static TestJsonTreePathException NotAnObject(string path)
+        {
+            var message = $"Test JSON path '{path}' does not contain an object.";
+            return new TestJsonTreePathException(message: message, jsonPath: path);
+        }
     }
 }

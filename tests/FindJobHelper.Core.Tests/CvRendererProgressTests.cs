@@ -26,18 +26,18 @@ public sealed class CvRendererProgressTests
             progress,
             writer);
 
-        Assert.Equal(8, CvMarkdownRenderer.GetWorkUnitCount(model));
-        Assert.Equal(7, progress.Last.CompletedWorkUnits);
-        Assert.Equal(8, progress.Last.TotalWorkUnits);
+        Assert.Equal(expected: 8, actual: CvMarkdownRenderer.GetWorkUnitCount(model));
+        Assert.Equal(expected: 7, actual: progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 8, actual: progress.Last.TotalWorkUnits);
         Assert.Equal(
-            3,
-            progress.Reports.Count(static report =>
+            expected: 3,
+            actual: progress.Reports.Count(static report =>
                 report.Detail == "Creating Markdown files — section"));
 
-        progress.Report(new(8, 8, "Creating Markdown files"));
+        progress.Report(new(CompletedWorkUnits: 8, TotalWorkUnits: 8, "Creating Markdown files"));
         Assert.Equal(
-            new ProgressReport(8, 8, "Creating Markdown files"),
-            progress.Last);
+            expected: new ProgressReport(CompletedWorkUnits: 8, TotalWorkUnits: 8, "Creating Markdown files"),
+            actual: progress.Last);
     }
 
     [Fact]
@@ -57,21 +57,22 @@ public sealed class CvRendererProgressTests
                 length: perFileWork,
                 targetTotal: totalWork);
             using var writer = CreateWriter();
+            var renderMode = fileIndex == 0
+                ? CvMarkdownRenderMode.Clean
+                : CvMarkdownRenderMode.Annotated;
             CvMarkdownRenderer.Render(
                 model,
-                fileIndex == 0
-                    ? CvMarkdownRenderMode.Clean
-                    : CvMarkdownRenderMode.Annotated,
+                renderMode,
                 fileProgress,
                 writer);
             fileProgress.Report(new(
-                perFileWork,
-                perFileWork,
+                CompletedWorkUnits: perFileWork,
+                TotalWorkUnits: perFileWork,
                 "Creating Markdown files"));
         }
 
-        Assert.Equal(totalWork, aggregate.Last.CompletedWorkUnits);
-        Assert.Equal(totalWork, aggregate.Last.TotalWorkUnits);
+        Assert.Equal(expected: totalWork, actual: aggregate.Last.CompletedWorkUnits);
+        Assert.Equal(expected: totalWork, actual: aggregate.Last.TotalWorkUnits);
         Assert.Contains(
             aggregate.Reports,
             report => report.CompletedWorkUnits == perFileWork);
@@ -88,29 +89,37 @@ public sealed class CvRendererProgressTests
             Section.PersonalProjects,
         ];
         var explicitLayout = new CvPageLayout([
-            new(1, 1, [Section.Languages]),
+            new(firstPage: 1, lastPage: 1, [Section.Languages]),
             new(
-                2,
-                2,
+                firstPage: 2,
+                lastPage: 2,
                 [Section.WorkExperience, Section.PersonalProjects]),
         ]);
 
-        Assert.Equal(6, CvTemplate.GetTexWorkUnitCount(model, layout: null));
-        Assert.Equal(6, CvTemplate.GetTexWorkUnitCount(model, explicitLayout));
+        Assert.Equal(expected: 6, actual: CvTemplate.GetTexWorkUnitCount(model, layout: null));
+        Assert.Equal(expected: 6, actual: CvTemplate.GetTexWorkUnitCount(model, explicitLayout));
     }
 
     [Fact]
     public void ProductionEventRendering_RegistersMarkersAroundEveryExperienceBullet()
     {
+        var startDate = new OptionalDateParts(2024);
+        var endDate = new OptionalDateParts(2025);
         var @event = new Event
         {
             Title = "Marker example",
             Place = Place.Personal,
-            DateRange = DateRange.Completed(new(2024), new(2025)),
+            DateRange = DateRange.Completed(start: startDate, end: endDate),
             SubItems =
             [
-                CreateSubEvent(new PlainText { Text = "First bullet" }),
-                CreateSubEvent(new PlainText { Text = "Second bullet" }),
+                CreateSubEvent(new PlainText
+                {
+                Text = "First bullet"
+                }),
+                CreateSubEvent(new PlainText
+                {
+                Text = "Second bullet"
+                }),
             ],
         };
         var builder = new LatexRenderProgressBuilder();
@@ -122,50 +131,56 @@ public sealed class CvRendererProgressTests
                 builder));
         var plan = builder.Build();
 
-        Assert.Equal(2, plan.Bullets.Length);
+        Assert.Equal(expected: 2, actual: plan.Bullets.Length);
         foreach (var bullet in plan.Bullets)
         {
             Assert.Contains(
-                LatexProgressMarkerProtocol.RenderTypeout(
+                expectedSubstring: LatexProgressMarkerProtocol.RenderTypeout(
                     LatexProgressMarkerEvent.Started,
                     bullet.MarkerId),
-                rendered,
+                actualString: rendered,
                 StringComparison.Ordinal);
             Assert.Contains(
-                LatexProgressMarkerProtocol.RenderTypeout(
+                expectedSubstring: LatexProgressMarkerProtocol.RenderTypeout(
                     LatexProgressMarkerEvent.Completed,
                     bullet.MarkerId),
-                rendered,
+                actualString: rendered,
                 StringComparison.Ordinal);
         }
         Assert.Equal(
-            7,
-            CvTemplate.GetPdfWorkUnitCount(plan.Bullets.Length));
+            expected: 7,
+            actual: CvTemplate.GetPdfWorkUnitCount(plan.Bullets.Length));
 
         var measurementFragment = CvLatexFragmentRenderer.Materialize(
             CvLatexFragmentRenderer.RenderEvent(@event));
         Assert.DoesNotContain(
-            "FJH_PROGRESS_",
-            measurementFragment,
+            expectedSubstring: "FJH_PROGRESS_",
+            actualString: measurementFragment,
             StringComparison.Ordinal);
     }
 
     private static SubEvent CreateSubEvent(IRichTextNode text) =>
         new(text, new());
 
-    private static CvDataModel CreateEmptyModel() => new()
+    private static CvDataModel CreateEmptyModel()
     {
-        Name = new("First", "Last"),
-        Profession = new("Developer"),
-        CategorizedInfoLists = [],
-        CategorizedInfos = [],
-    };
+        return new()
+        {
+            Name = new(First: "First", Last: "Last"),
+            Profession = new("Developer"),
+            CategorizedInfoLists = [],
+            CategorizedInfos = [],
+        };
+    }
 
-    private static CodegenTextWriter CreateWriter() => new()
+    private static CodegenTextWriter CreateWriter()
     {
-        NewLine = "\n",
-        PreserveNonWhitespaceIndentBehavior =
-            CodegenTextWriter.PreserveNonWhitespaceIndentBehaviorType
-                .PreservePosition,
-    };
+        return new()
+        {
+            NewLine = "\n",
+            PreserveNonWhitespaceIndentBehavior =
+                CodegenTextWriter.PreserveNonWhitespaceIndentBehaviorType
+                    .PreservePosition,
+        };
+    }
 }

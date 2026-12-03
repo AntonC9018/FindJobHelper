@@ -53,7 +53,7 @@ public sealed class LatexMeasurementService
         ArgumentException.ThrowIfNullOrWhiteSpace(templatePath);
         if (!File.Exists(templatePath))
         {
-            throw new FileNotFoundException("The production LaTeX template was not found.", templatePath);
+            throw new FileNotFoundException(message: "The production LaTeX template was not found.", fileName: templatePath);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -98,16 +98,20 @@ public sealed class LatexMeasurementService
                     misses[i].Mode);
             }
 
+            var fullTemplatePath = Path.GetFullPath(templatePath);
+            var rangeReporter = new ProgressRangeReporter(
+                progress,
+                offset: completedWorkUnits,
+                length: requests.Length,
+                targetTotal: totalWorkUnits);
+            var runRequest = new LatexMeasurementRunRequest(
+                TemplatePath: fullTemplatePath,
+                Requests: requests,
+                FontOptions: fontOptions,
+                Options: executionOptions);
             var runResult = await _runner.MeasureAsync(
-                Path.GetFullPath(templatePath),
-                requests,
-                new ProgressRangeReporter(
-                    progress,
-                    offset: completedWorkUnits,
-                    length: requests.Length,
-                    targetTotal: totalWorkUnits),
-                fontOptions,
-                executionOptions,
+                runRequest,
+                rangeReporter,
                 cancellationToken);
             IReadOnlyDictionary<MeasurementCorrelationId, LatexHeight> measured;
             switch (runResult)
@@ -127,8 +131,7 @@ public sealed class LatexMeasurementService
                     throw new InvalidOperationException(
                         "The measurement runner returned an unsupported rendering layout failure.");
                 default:
-                    throw new InvalidOperationException(
-                        $"Unsupported measurement runner result implementation '{runResult.GetType().FullName}'.");
+                    throw UnsupportedResultImplementationException.UnsupportedMeasurementRunnerResult(runResult);
             }
             try
             {
@@ -136,9 +139,10 @@ public sealed class LatexMeasurementService
             }
             catch (CvMeasurementException exception)
             {
+                var templateDirectory = Path.GetDirectoryName(fullTemplatePath)!;
                 return new MeasurementDataFailure(
-                    exception.Message,
-                    Path.GetDirectoryName(Path.GetFullPath(templatePath))!);
+                    Diagnostic: exception.Message,
+                    DiagnosticDirectory: templateDirectory);
             }
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -255,31 +259,42 @@ public sealed class LatexMeasurementService
             var isStaticSection = section == Section.Languages;
             var chrome = CvLatexFragmentRenderer.Materialize(
                 CvLatexFragmentRenderer.RenderSectionChrome(section));
-            graph.Add(
-                CreateFragmentKey(LatexMeasurementKind.SectionChrome, chrome, section),
+            var currentChromeDestination = MeasurementDestination.ForCurrentPageSectionChrome(section);
+            AddFragment(
+                graph,
+                LatexMeasurementKind.SectionChrome,
                 chrome,
                 LatexMeasurementMode.SectionChrome,
-                MeasurementDestination.ForCurrentPageSectionChrome(section));
-            graph.Add(
-                CreateFragmentKey(LatexMeasurementKind.FreshPageSectionChrome, chrome, section),
+                currentChromeDestination,
+                section);
+            var freshChromeDestination = MeasurementDestination.ForFreshPageSectionChrome(section);
+            AddFragment(
+                graph,
+                LatexMeasurementKind.FreshPageSectionChrome,
                 chrome,
                 LatexMeasurementMode.FreshPageSectionChrome,
-                MeasurementDestination.ForFreshPageSectionChrome(section));
+                freshChromeDestination,
+                section);
             if (!isStaticSection)
             {
-                graph.Add(
-                    CreateFragmentKey(LatexMeasurementKind.SplitSectionStart, chrome, section),
+                var currentSplitStartDestination =
+                    MeasurementDestination.ForCurrentPageSplitSectionStart(section);
+                AddFragment(
+                    graph,
+                    LatexMeasurementKind.SplitSectionStart,
                     chrome,
                     LatexMeasurementMode.SplitSectionStart,
-                    MeasurementDestination.ForCurrentPageSplitSectionStart(section));
-                graph.Add(
-                    CreateFragmentKey(
-                        LatexMeasurementKind.FreshPageSplitSectionStart,
-                        chrome,
-                        section),
+                    currentSplitStartDestination,
+                    section);
+                var freshSplitStartDestination =
+                    MeasurementDestination.ForFreshPageSplitSectionStart(section);
+                AddFragment(
+                    graph,
+                    LatexMeasurementKind.FreshPageSplitSectionStart,
                     chrome,
                     LatexMeasurementMode.FreshPageSplitSectionStart,
-                    MeasurementDestination.ForFreshPageSplitSectionStart(section));
+                    freshSplitStartDestination,
+                    section);
             }
 
             if (CvLatexFragmentRenderer.IsSectionEmpty(section, currentModel))
@@ -300,53 +315,64 @@ public sealed class LatexMeasurementService
             var kind = isStaticSection
                 ? LatexMeasurementKind.StaticSection
                 : LatexMeasurementKind.CompleteSection;
-            graph.Add(
-                CreateFragmentKey(kind, complete, section),
+            var completeDestination = MeasurementDestination.ForCompleteSection(section);
+            AddFragment(
+                graph,
+                kind,
                 complete,
                 LatexMeasurementMode.FlowBlock,
-                MeasurementDestination.ForCompleteSection(section));
+                completeDestination,
+                section);
             if (isStaticSection)
             {
                 var explicitCurrent = $@"\cvflowblockfitskip{complete}\cvexplicitsectionend";
                 var explicitFresh =
                     $@"\cvflowblocknewpageskip\cvflowblockfitskip{complete}\cvexplicitsectionend";
-                graph.Add(
-                    CreateFragmentKey(
-                        LatexMeasurementKind.ExplicitStaticSection,
-                        explicitCurrent,
-                        section),
+                var explicitCurrentDestination =
+                    MeasurementDestination.ForCurrentPageExplicitStaticSection(section);
+                AddFragment(
+                    graph,
+                    LatexMeasurementKind.ExplicitStaticSection,
                     explicitCurrent,
                     LatexMeasurementMode.Box,
-                    MeasurementDestination.ForCurrentPageExplicitStaticSection(section));
-                graph.Add(
-                    CreateFragmentKey(
-                        LatexMeasurementKind.FreshPageExplicitStaticSection,
-                        explicitFresh,
-                        section),
+                    explicitCurrentDestination,
+                    section);
+                var explicitFreshDestination =
+                    MeasurementDestination.ForFreshPageExplicitStaticSection(section);
+                AddFragment(
+                    graph,
+                    LatexMeasurementKind.FreshPageExplicitStaticSection,
                     explicitFresh,
                     LatexMeasurementMode.Box,
-                    MeasurementDestination.ForFreshPageExplicitStaticSection(section));
+                    explicitFreshDestination,
+                    section);
             }
         }
 
-        graph.Add(
-            CreateFragmentKey(LatexMeasurementKind.SplitSectionEnd, string.Empty),
+        var splitEndDestination = MeasurementDestination.ForSplitSectionEnd();
+        AddFragment(
+            graph,
+            LatexMeasurementKind.SplitSectionEnd,
             string.Empty,
             LatexMeasurementMode.SplitSectionEnd,
-            MeasurementDestination.ForSplitSectionEnd());
-        graph.Add(
-            CreateFragmentKey(LatexMeasurementKind.FreshPageContinuation, string.Empty),
+            splitEndDestination);
+        var freshContinuationDestination = MeasurementDestination.ForFreshPageContinuation();
+        AddFragment(
+            graph,
+            LatexMeasurementKind.FreshPageContinuation,
             string.Empty,
             LatexMeasurementMode.FreshPageContinuation,
-            MeasurementDestination.ForFreshPageContinuation());
+            freshContinuationDestination);
 
         var documentHeader = CvLatexFragmentRenderer.Materialize(
             CvLatexFragmentRenderer.RenderDocumentHeader(currentModel));
-        graph.Add(
-            CreateFragmentKey(LatexMeasurementKind.DocumentHeader, documentHeader),
+        var documentHeaderDestination = MeasurementDestination.ForDocumentHeader();
+        AddFragment(
+            graph,
+            LatexMeasurementKind.DocumentHeader,
             documentHeader,
             LatexMeasurementMode.DocumentHeader,
-            MeasurementDestination.ForDocumentHeader());
+            documentHeaderDestination);
 
         var documentFooter = CvLatexFragmentRenderer.Materialize(
             CvLatexFragmentRenderer.RenderDocumentFooter(currentModel));
@@ -358,20 +384,36 @@ public sealed class LatexMeasurementService
         }
         else
         {
-            graph.Add(
-                CreateFragmentKey(LatexMeasurementKind.DocumentFooter, documentFooter),
+            var documentFooterDestination = MeasurementDestination.ForDocumentFooter();
+            AddFragment(
+                graph,
+                LatexMeasurementKind.DocumentFooter,
                 documentFooter,
                 LatexMeasurementMode.Box,
-                MeasurementDestination.ForDocumentFooter());
+                documentFooterDestination);
         }
 
         const string usablePageFragment = @"\rule{0pt}{\textheight}";
-        graph.Add(
-            CreateFragmentKey(LatexMeasurementKind.UsablePageHeight, usablePageFragment),
+        var usablePageHeightDestination = MeasurementDestination.ForUsablePageHeight();
+        AddFragment(
+            graph,
+            LatexMeasurementKind.UsablePageHeight,
             usablePageFragment,
             LatexMeasurementMode.Box,
-            MeasurementDestination.ForUsablePageHeight());
+            usablePageHeightDestination);
         return graph;
+    }
+
+    private void AddFragment(
+        RequestGraph graph,
+        LatexMeasurementKind kind,
+        string fragment,
+        LatexMeasurementMode mode,
+        MeasurementDestination destination,
+        Section? section = null)
+    {
+        var key = CreateFragmentKey(kind, fragment, section);
+        graph.Add(key, fragment, mode, destination);
     }
 
     private LatexMeasurementCacheKey CreateFragmentKey(
@@ -386,21 +428,20 @@ public sealed class LatexMeasurementService
     {
         if (results.Count != requests.Count)
         {
-            throw new CvMeasurementException(
-                $"The measurement runner returned {results.Count} results for {requests.Count} requests.");
+            throw CvMeasurementException.ResultCountMismatch(
+                resultCount: results.Count,
+                requestCount: requests.Count);
         }
 
         foreach (var request in requests)
         {
             if (!results.TryGetValue(request.CorrelationId, out var height))
             {
-                throw new CvMeasurementException(
-                    $"The measurement runner omitted correlation '{request.CorrelationId}'.");
+                throw CvMeasurementException.OmittedCorrelation(request.CorrelationId);
             }
             if (height.ScaledPoints < 0)
             {
-                throw new CvMeasurementException(
-                    $"The measurement runner returned a negative height for '{request.CorrelationId}'.");
+                throw CvMeasurementException.NegativeHeight(request.CorrelationId);
             }
         }
     }
@@ -443,8 +484,7 @@ public sealed class LatexMeasurementService
             }
             else if (HasCollision(workItem, renderedFragment, mode))
             {
-                throw new CvMeasurementException(
-                    $"Hash collision detected for {key.Kind} key '{key.ContentHash}'.");
+                throw CvMeasurementException.HashCollision(key.Kind, key.ContentHash);
             }
 
             workItem.Destinations.Add(destination);
@@ -516,8 +556,9 @@ public sealed class LatexMeasurementService
             var expectedItems = database.Experiences.Sum(static list => list.Items.Length);
             if (ExperienceItems.Count != expectedItems)
             {
-                throw new CvMeasurementInvariantException(
-                    $"Incomplete measurement snapshot: expected {expectedItems} experience items, found {ExperienceItems.Count}.");
+                throw CvMeasurementInvariantException.IncompleteExperienceItems(
+                    expectedItemCount: expectedItems,
+                    actualItemCount: ExperienceItems.Count);
             }
             if (ExperienceChrome.Count != database.Experiences.Length)
             {
@@ -601,8 +642,7 @@ public sealed class LatexMeasurementService
                 if (ExperienceChrome[identified.Id].ScaledPoints
                     < ExperienceHeadings[identified.Id].ScaledPoints)
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Measured experience chrome for '{identified.Value.Title}' is smaller than its heading.");
+                    throw CvMeasurementInvariantException.ExperienceChromeSmallerThanHeading(identified.Value.Title);
                 }
             }
 
@@ -613,21 +653,18 @@ public sealed class LatexMeasurementService
                 var complete = CurrentPageCompleteSections[section].ScaledPoints;
                 if (HasNegativeHeight(currentChrome, freshChrome, complete))
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Measured heights for section '{section}' cannot be negative.");
+                    throw CvMeasurementInvariantException.NegativeSectionHeights(section);
                 }
                 if (freshChrome < currentChrome)
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Fresh-page wrapper for section '{section}' is shorter than its current-page wrapper.");
+                    throw CvMeasurementInvariantException.ShorterFreshSectionWrapper(section);
                 }
                 if (HasNegativeDerivedFreshHeight(
-                        complete,
-                        currentChrome,
-                        freshChrome))
+                        complete: complete,
+                        currentChrome: currentChrome,
+                        freshChrome: freshChrome))
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Derived fresh-page height for section '{section}' cannot be negative.");
+                    throw CvMeasurementInvariantException.NegativeDerivedFreshPageHeight(section);
                 }
                 if (section == Section.Languages)
                 {
@@ -639,13 +676,11 @@ public sealed class LatexMeasurementService
                             currentExplicitStatic,
                             freshExplicitStatic))
                     {
-                        throw new CvMeasurementInvariantException(
-                            $"Measured explicit static-section heights for '{section}' cannot be negative.");
+                        throw CvMeasurementInvariantException.NegativeExplicitStaticSectionHeights(section);
                     }
                     if (freshExplicitStatic < currentExplicitStatic)
                     {
-                        throw new CvMeasurementInvariantException(
-                            $"Fresh-page explicit static section '{section}' is shorter than its current-page form.");
+                        throw CvMeasurementInvariantException.ShorterFreshExplicitStaticSection(section);
                     }
                 }
                 else
@@ -654,13 +689,11 @@ public sealed class LatexMeasurementService
                     var freshStart = FreshPageSplitSectionStart[section].ScaledPoints;
                     if (HasNegativeHeight(currentStart, freshStart))
                     {
-                        throw new CvMeasurementInvariantException(
-                            $"Measured split-section start heights for '{section}' cannot be negative.");
+                        throw CvMeasurementInvariantException.NegativeSplitSectionStartHeights(section);
                     }
                     if (freshStart < currentStart)
                     {
-                        throw new CvMeasurementInvariantException(
-                            $"Fresh-page split-section start for '{section}' is shorter than its current-page form.");
+                        throw CvMeasurementInvariantException.ShorterFreshSplitSectionStartForm(section);
                     }
                 }
             }
@@ -704,7 +737,12 @@ public sealed class LatexMeasurementService
                 return true;
             }
 
-            return workItem.Mode != mode;
+            if (workItem.Mode != mode)
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private static bool HasNegativeHeight(params long[] heights)
@@ -731,7 +769,12 @@ public sealed class LatexMeasurementService
             }
 
             var freshHeight = checked(complete - currentChrome + freshChrome);
-            return freshHeight < 0;
+            if (freshHeight < 0)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 

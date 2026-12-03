@@ -105,7 +105,12 @@ public static class CvMarkdownRenderer
             return true;
         }
 
-        return !model.CategorizedInfoLists.IsEmpty;
+        if (!model.CategorizedInfoLists.IsEmpty)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static FormattableString RenderMetadata(CvDataModel model)
@@ -199,9 +204,7 @@ public static class CvMarkdownRenderer
             $"### {Text(@event.Title)}",
         };
 
-        var place = @event.Place.IsPersonal
-            ? string.Empty
-            : $" · {Text(@event.Place.Name)}";
+        var place = FormatEventPlace(@event.Place);
         blocks.Add($"*{Text(@event.DateRange)}{place}*");
 
         if (@event.Text is not null)
@@ -235,9 +238,7 @@ public static class CvMarkdownRenderer
             $"{FormatDiagnosticDetails(FormatEventMetrics(@event.DebugInfo))}",
         };
 
-        var place = @event.Place.IsPersonal
-            ? string.Empty
-            : $" · {Text(@event.Place.Name)}";
+        var place = FormatEventPlace(@event.Place);
         blocks.Add($"*{Text(@event.DateRange)}{place}*");
 
         if (@event.Text is not null)
@@ -263,6 +264,17 @@ public static class CvMarkdownRenderer
         return $"{blocks.Render(RenderEnumerableOptions.LineBreaksWithSpacer)}";
     }
 
+    private static string FormatEventPlace(Place place)
+    {
+        if (place.IsPersonal)
+        {
+            return string.Empty;
+        }
+
+        var formattedPlace = Text(place.Name);
+        return $" · {formattedPlace}";
+    }
+
     private static FormattableString RenderCleanSubItem(SubEvent item)
     {
         var content = item.Text.ToMarkdownString();
@@ -283,23 +295,30 @@ public static class CvMarkdownRenderer
         var links = new List<string>(2);
         if (!model.Website.IsNull)
         {
-            links.Add(Autolink(model.Website.Value!));
+            var websiteLink = Autolink(model.Website.Value!);
+            links.Add(websiteLink);
         }
         if (!model.GitHub.IsNull)
         {
-            links.Add(Autolink(model.GitHub.Value!));
+            var gitHubLink = Autolink(model.GitHub.Value!);
+            links.Add(gitHubLink);
         }
-        return links.Count == 0
-            ? null
-            : (FormattableString) $"{string.Join(" · ", links)}";
+        if (links.Count == 0)
+        {
+            return null;
+        }
+
+        return (FormattableString) $"{string.Join(" · ", links)}";
     }
 
     private static string FormatEventMetrics(SelectionDebugInfo debugInfo)
     {
+        var rankScore = FormatScore(debugInfo.Score);
+        var rawScore = FormatScore(debugInfo.RawScore);
         var lines = new List<string>
         {
-            $"rank: {FormatScore(debugInfo.Score)}",
-            $"raw: {FormatScore(debugInfo.RawScore)}",
+            $"rank: {rankScore}",
+            $"raw: {rawScore}",
         };
         AppendCoverage(lines, debugInfo.RequirementCoverage);
         AppendMatches(lines, debugInfo.TagMatches);
@@ -312,26 +331,32 @@ public static class CvMarkdownRenderer
         var lines = new List<string>();
         if (debugInfo.MmrScoreBreakdown is not { } breakdown)
         {
-            lines.Add($"rank: {FormatScore(debugInfo.Score)}");
-            lines.Add($"raw: {FormatScore(debugInfo.RawScore)}");
+            var rankScore = FormatScore(debugInfo.Score);
+            var rawScore = FormatScore(debugInfo.RawScore);
+            lines.Add($"rank: {rankScore}");
+            lines.Add($"raw: {rawScore}");
         }
         else
         {
-            lines.Add($"rank: {FormatScore(breakdown.NormalizedMmrScore)}");
+            var rankScore = FormatScore(breakdown.NormalizedMmrScore);
+            var baseRelevance = FormatScore(breakdown.BaseRelevance);
+            var directMatchBonus = FormatScore(breakdown.DirectMatchBonus);
+            var recencyBonus = FormatScore(breakdown.RecencyBonus);
+            var adjustedRelevance = FormatScore(breakdown.AdjustedPreMmrRelevance);
+            var relevanceTerm = FormatSignedScore(breakdown.WeightedRelevanceTerm);
+            var similarityPenalty = FormatSignedScore(-breakdown.WeightedSimilarityPenalty);
+            var saturationPenalty = FormatSignedScore(-breakdown.WeightedSaturationPenalty);
+
+            lines.Add($"rank: {rankScore}");
             lines.Add("relevance:");
-            lines.Add($"  base: {FormatScore(breakdown.BaseRelevance)}");
-            lines.Add(
-                $"  direct match: {FormatScore(breakdown.DirectMatchBonus)}");
-            lines.Add($"  recency: {FormatScore(breakdown.RecencyBonus)}");
-            lines.Add(
-                $"  adjusted: {FormatScore(breakdown.AdjustedPreMmrRelevance)}");
+            lines.Add($"  base: {baseRelevance}");
+            lines.Add($"  direct match: {directMatchBonus}");
+            lines.Add($"  recency: {recencyBonus}");
+            lines.Add($"  adjusted: {adjustedRelevance}");
             lines.Add("MMR terms:");
-            lines.Add(
-                $"  relevance: {FormatSignedScore(breakdown.WeightedRelevanceTerm)}");
-            lines.Add(
-                $"  similarity: {FormatSignedScore(-breakdown.WeightedSimilarityPenalty)}");
-            lines.Add(
-                $"  saturation: {FormatSignedScore(-breakdown.WeightedSaturationPenalty)}");
+            lines.Add($"  relevance: {relevanceTerm}");
+            lines.Add($"  similarity: {similarityPenalty}");
+            lines.Add($"  saturation: {saturationPenalty}");
         }
 
         AppendCoverage(lines, debugInfo.RequirementCoverage);
@@ -365,15 +390,16 @@ public static class CvMarkdownRenderer
         lines.Add("matches:");
         foreach (var match in matches)
         {
+            var baseContribution = FormatScore(match.BaseContribution);
+            var directContribution = FormatScore(match.DirectContribution);
+            var directMatchBonus = FormatScore(match.DirectMatchBonus);
+            var finalRelevance = FormatScore(match.RelevanceContribution);
+
             lines.Add($"  {match.TargetTag.Name}:");
-            lines.Add(
-                $"    base contribution: {FormatScore(match.BaseContribution)}");
-            lines.Add(
-                $"    direct contribution: {FormatScore(match.DirectContribution)}");
-            lines.Add(
-                $"    direct match bonus: {FormatScore(match.DirectMatchBonus)}");
-            lines.Add(
-                $"    final relevance: {FormatScore(match.RelevanceContribution)}");
+            lines.Add($"    base contribution: {baseContribution}");
+            lines.Add($"    direct contribution: {directContribution}");
+            lines.Add($"    direct match bonus: {directMatchBonus}");
+            lines.Add($"    final relevance: {finalRelevance}");
             if (match.Origins.IsEmpty)
             {
                 continue;
@@ -391,18 +417,23 @@ public static class CvMarkdownRenderer
                 ? "    best requirement origin (unboosted):"
                 : "    best requirement origins (unboosted):";
             lines.Add(bestOriginHeading);
-            lines.AddRange(bestOrigins.Select(origin =>
-                $"      {FormatRequirementLabel(origin.Requirement)}: " +
-                FormatOriginContribution(origin)));
+            var bestOriginLines = bestOrigins.Select(FormatOriginLine);
+            lines.AddRange(bestOriginLines);
 
             if (!additionalOrigins.IsEmpty)
             {
                 lines.Add("    additional requirement origins (unboosted):");
-                lines.AddRange(additionalOrigins.Select(origin =>
-                    $"      {FormatRequirementLabel(origin.Requirement)}: " +
-                    FormatOriginContribution(origin)));
+                var additionalOriginLines = additionalOrigins.Select(FormatOriginLine);
+                lines.AddRange(additionalOriginLines);
             }
         }
+    }
+
+    private static string FormatOriginLine(DebugTagMatchOrigin origin)
+    {
+        var label = FormatRequirementLabel(origin.Requirement);
+        var contribution = FormatOriginContribution(origin);
+        return $"      {label}: {contribution}";
     }
 
     private static string FormatOriginContribution(DebugTagMatchOrigin origin)
@@ -414,9 +445,11 @@ public static class CvMarkdownRenderer
     private static string FormatFencedBlock(string contents) =>
         $"```text\n{contents}\n```";
 
-    private static string FormatDiagnosticDetails(string contents) =>
-        $"<details>\n<summary>Diagnostics</summary>\n\n" +
-        $"{FormatFencedBlock(contents)}\n</details>";
+    private static string FormatDiagnosticDetails(string contents)
+    {
+        var fencedBlock = FormatFencedBlock(contents);
+        return $"<details>\n<summary>Diagnostics</summary>\n\n{fencedBlock}\n</details>";
+    }
 
     private static string FormatRequirementLabel(RequiredTagGroup requirement) =>
         requirement.ConfiguredTags[0].Tag.Name;
@@ -431,7 +464,9 @@ public static class CvMarkdownRenderer
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
         {
-            throw new ArgumentException($"The given URL '{value}' must be absolute.", nameof(value));
+            throw InvalidMarkdownAutolinkUrlException.Create(
+                url: value,
+                paramName: nameof(value));
         }
         return $"<{uri.AbsoluteUri}>";
     }
@@ -444,4 +479,26 @@ public static class CvMarkdownRenderer
 
     private static string Text(string value) =>
         MarkdownConverter.ToMarkdownStructuralText(value);
+}
+
+internal sealed class InvalidMarkdownAutolinkUrlException : ArgumentException
+{
+    private InvalidMarkdownAutolinkUrlException(
+        string url,
+        string message,
+        string paramName)
+        : base(message: message, paramName: paramName)
+    {
+        Url = url;
+    }
+
+    public string Url { get; }
+
+    public static InvalidMarkdownAutolinkUrlException Create(
+        string url,
+        string paramName)
+    {
+        var message = $"The given URL '{url}' must be absolute.";
+        return new(url: url, message: message, paramName: paramName);
+    }
 }

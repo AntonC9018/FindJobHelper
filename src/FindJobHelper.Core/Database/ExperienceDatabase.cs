@@ -68,9 +68,12 @@ public sealed class ExperienceItemGroup
     public required string Id
     {
         get => _id;
-        init => _id = string.IsNullOrWhiteSpace(value)
-            ? throw new ArgumentException("Experience item group ID cannot be null, empty, or whitespace.", nameof(value))
-            : value;
+        init
+        {
+            _id = string.IsNullOrWhiteSpace(value)
+                ? throw new ArgumentException(message: "Experience item group ID cannot be null, empty, or whitespace.", paramName: nameof(value))
+                : value;
+        }
     }
 
     public required ImmutableArray<ExperienceListItem> Items { get; init; }
@@ -108,7 +111,7 @@ public static class ExperienceListSorter
     {
         public static ReferenceEqualityComparer<T> Instance { get; } = new();
 
-        public bool Equals(T? x, T? y) => ReferenceEquals(x, y);
+        public bool Equals(T? x, T? y) => ReferenceEquals(objA: x, objB: y);
         public int GetHashCode(T obj) => RuntimeHelpers.GetHashCode(obj!);
     }
 
@@ -253,7 +256,7 @@ public static class ExperienceListSorter
             var itemsInDeclarationOrder = SelectCompatibleItems(list);
             var items = list
                 .OrderItems(itemsInDeclarationOrder)
-                .Select(it => (it, 0.0f));
+                .Select(static it => new OutputEventItem(it, 0.0f));
             return new OutputEvent(list, TotalScore: 0, items);
         });
         return ToOutput(r);
@@ -346,16 +349,26 @@ public static class ExperienceListSorter
         }
 
         var frontBlocks = blocks
-            .Where(block => block.Items.Any(item => item.Order.Move == ItemMove.ToFront))
-            .OrderBy(block => block.Items.Min(item => list.Items.IndexOf(item)))
+            .Where(HasToFrontItem)
+            .OrderBy(EarliestDeclarationIndex)
             .ToList();
+
+        static bool HasToFrontItem(OrderingBlock block)
+        {
+            return block.Items.Any(static item => item.Order.Move == ItemMove.ToFront);
+        }
+
+        int EarliestDeclarationIndex(OrderingBlock block)
+        {
+            return block.Items.Min(item => list.Items.IndexOf(item));
+        }
 
         IEnumerable<OrderingBlock> BlockPredecessors(OrderingBlock block)
         {
             var predecessors = block.Items
                 .SelectMany(SelectedPredecessors)
                 .Select(item => itemToBlock[item])
-                .Where(predecessor => !ReferenceEquals(predecessor, block));
+                .Where(predecessor => !ReferenceEquals(objA: predecessor, objB: block));
 
             if (!frontBlocks.Contains(block))
             {
@@ -390,7 +403,12 @@ public static class ExperienceListSorter
                         return false;
                     }
 
-                    return item.Order.Move == ItemMove.ToFront;
+                    if (item.Order.Move == ItemMove.ToFront)
+                    {
+                        return true;
+                    }
+
+                    return false;
                 })
                 .ToList();
             frontItems
@@ -417,7 +435,12 @@ public static class ExperienceListSorter
                 return false;
             }
 
-            return exception.Message.Contains("Cycle detected", StringComparison.Ordinal);
+            if (exception.Message.Contains("Cycle detected", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         return orderedBlocks
@@ -427,7 +450,7 @@ public static class ExperienceListSorter
                 {
                     var predecessors = SelectedPredecessors(item);
                     return predecessors.Where(predecessor =>
-                        ReferenceEquals(itemToBlock[predecessor], block));
+                        ReferenceEquals(objA: itemToBlock[predecessor], objB: block));
                 });
             })
             .ToList();
@@ -474,12 +497,14 @@ public static class ExperienceListSorter
         return item.DependsOn.Concat(item.Order.After);
     }
 
+    private readonly record struct OutputEventItem(
+        ExperienceListItem Item,
+        float Score);
+
     private readonly record struct OutputEvent(
         ExperienceList List,
         float TotalScore,
-        IEnumerable<(
-            ExperienceListItem Item,
-            float Score)> Items);
+        IEnumerable<OutputEventItem> Items);
 
     private static ImmutableArray<Event> ToOutput(IEnumerable<OutputEvent> s)
     {
@@ -589,22 +614,19 @@ public sealed class ExperienceList
         {
             if (!groupIds.Add(group.Id))
             {
-                throw new InvalidOperationException(
-                    $"Named experience group ID '{group.Id}' is declared more than once in one experience list.");
+                throw InvalidExperienceListConfigurationException.DuplicateGroupId(group.Id);
             }
 
             if (group.Items.IsDefaultOrEmpty)
             {
-                throw new InvalidOperationException(
-                    $"Named experience group '{group.Id}' must contain at least one item.");
+                throw InvalidExperienceListConfigurationException.EmptyGroup(group.Id);
             }
 
             foreach (var item in group.Items)
             {
                 if (!items.Contains(item))
                 {
-                    throw new InvalidOperationException(
-                        $"Named experience group '{group.Id}' contains an item that does not belong to its experience list.");
+                    throw InvalidExperienceListConfigurationException.ForeignGroupItem(group.Id);
                 }
 
                 if (!grouped.Add(item))
@@ -660,7 +682,8 @@ public sealed class ExperienceList
                     "An experience item exclusion set must contain at least two distinct items.");
             }
 
-            var key = string.Join(",", members.Select(item => Items.IndexOf(item)).Order());
+            var key = string.Join(",", members.Select(item => Items.IndexOf(item))
+                .Order());
             if (!exclusionSets.Add(key))
             {
                 throw new InvalidOperationException(
@@ -679,8 +702,7 @@ public sealed class ExperienceList
                 }
                 if (!items.Contains(referencedItem))
                 {
-                    throw new InvalidOperationException(
-                        $"An experience item {relationship} references an item that does not belong to its experience list.");
+                    throw InvalidExperienceListConfigurationException.ForeignReference(relationship);
                 }
             }
         }
@@ -810,9 +832,9 @@ public sealed class ExperienceItemBuilder
             return this;
         }
 
-        throw new InvalidOperationException(
-            $"Experience item requirement is already configured as '{_required}' " +
-            $"and cannot also be configured as '{required}'.");
+        throw ConflictingExperienceRequirementException.Create(
+            existingRequirement: _required,
+            requestedRequirement: required);
     }
 
     internal void AddAfter(ExperienceItemBuilder other)
@@ -936,7 +958,10 @@ public sealed class ExperienceListBuilder
     public void Description(string description)
     {
         ArgumentNullException.ThrowIfNull(description);
-        Description(new PlainText { Text = description });
+        Description(new PlainText
+        {
+            Text = description
+        });
     }
 
     public void Description(IRichTextNode description)
@@ -972,8 +997,8 @@ public sealed class ExperienceListBuilder
         if (string.IsNullOrWhiteSpace(id))
         {
             throw new ArgumentException(
-                "Experience item group ID cannot be null, empty, or whitespace.",
-                nameof(id));
+                message: "Experience item group ID cannot be null, empty, or whitespace.",
+                paramName: nameof(id));
         }
 
         if (!_groups.TryGetValue(id, out var group))
@@ -990,7 +1015,7 @@ public sealed class ExperienceListBuilder
         if (items.Length < 2)
         {
             throw new ArgumentException(
-                "An exclusion set must contain at least two distinct items.", nameof(items));
+                message: "An exclusion set must contain at least two distinct items.", paramName: nameof(items));
         }
 
         var copy = items.ToArray();
@@ -1033,7 +1058,8 @@ public sealed class ExperienceListBuilder
             builtItems[builder] = item;
         }
 
-        var itemGroups = _groups.Values.Select(group => group.Build(builtItems)).ToImmutableArray();
+        var itemGroups = _groups.Values.Select(group => group.Build(builtItems))
+            .ToImmutableArray();
         var itemExclusionSets = _exclusionSets
             .Select(set =>
             {
@@ -1096,8 +1122,7 @@ public sealed class ExperienceItemGroupBuilder
     {
         if (_items.Count == 0)
         {
-            throw new InvalidOperationException(
-                $"Named experience group '{Id}' must contain at least one item.");
+            throw InvalidExperienceListConfigurationException.EmptyGroup(Id);
         }
 
         return new ExperienceItemGroup
@@ -1143,6 +1168,8 @@ public sealed class ExperienceDatabase
 
 public readonly record struct ConfiguredTagWeight(Tag Tag, float Weight);
 
+public readonly record struct NamedTagWeight(string Tag, float Weight);
+
 public sealed class RequiredTagGroup
 {
     public RequiredTagGroup(
@@ -1153,8 +1180,8 @@ public sealed class RequiredTagGroup
         if (configuredTags.IsDefaultOrEmpty)
         {
             throw new ArgumentException(
-                "A required-tag group must contain at least one configured tag.",
-                nameof(configuredTags));
+                message: "A required-tag group must contain at least one configured tag.",
+                paramName: nameof(configuredTags));
         }
 
         CanonicalTag = canonicalTag;
@@ -1236,7 +1263,9 @@ public sealed class WeightedTags : IReadOnlyCollection<WeightedTagProjection>
     {
         RequiredTagGroups = requiredTagGroups.IsDefault ? [] : requiredTagGroups;
         Projections = projections.IsDefault ? [] : projections;
-        _byTarget = Projections.ToImmutableDictionary(x => x.TargetTag);
+        _byTarget = Projections.ToImmutableDictionary(
+            keySelector: static x => x.TargetTag,
+            elementSelector: static x => x);
     }
 
     public ImmutableArray<RequiredTagGroup> RequiredTagGroups { get; }
@@ -1248,7 +1277,7 @@ public sealed class WeightedTags : IReadOnlyCollection<WeightedTagProjection>
     public bool IsEmpty => Projections.IsEmpty;
 
     public static WeightedTags Create(
-        ReadOnlySpan<(Tag Tag, float Weight)> inputs)
+        ReadOnlySpan<ConfiguredTagWeight> inputs)
     {
         var groupBuilders = new Dictionary<Tag, DirectGroupBuilder>();
         var groupOrder = new List<DirectGroupBuilder>();
@@ -1285,8 +1314,8 @@ public sealed class WeightedTags : IReadOnlyCollection<WeightedTagProjection>
                 ImmutableArray<TagMatchOrigin> origins = [origin];
                 return new WeightedTagProjection(
                     group.CanonicalTag,
-                    group.MaximumWeight,
-                    group.MaximumWeight,
+                    maximumCoefficient: group.MaximumWeight,
+                    maximumDirectCoefficient: group.MaximumWeight,
                     origins);
             })
             .ToImmutableArray();
@@ -1294,23 +1323,23 @@ public sealed class WeightedTags : IReadOnlyCollection<WeightedTagProjection>
     }
 
     public static WeightedTags CreateNamed(
-        ReadOnlySpan<(string Tag, float Weight)> inputs)
+        ReadOnlySpan<NamedTagWeight> inputs)
     {
-        var converted = new (Tag Tag, float Weight)[inputs.Length];
+        var converted = new ConfiguredTagWeight[inputs.Length];
         for (var index = 0; index < inputs.Length; index++)
         {
-            converted[index] = (new(inputs[index].Tag), inputs[index].Weight);
+            converted[index] = new(new(inputs[index].Tag), inputs[index].Weight);
         }
 
         return Create(converted);
     }
 
     public static WeightedTags Direct(
-        ReadOnlySpan<(Tag Tag, float Weight)> inputs)
+        ReadOnlySpan<ConfiguredTagWeight> inputs)
         => Create(inputs);
 
     public static WeightedTags DirectNamed(
-        ReadOnlySpan<(string Tag, float Weight)> inputs)
+        ReadOnlySpan<NamedTagWeight> inputs)
         => CreateNamed(inputs);
 
     public bool TryGetValue(
@@ -1386,11 +1415,11 @@ public sealed class ScoredTags : IReadOnlyDictionary<Tag, float>
         MatchProvenance = matches.IsDefault ? [] : matches;
         RequirementGroupCoverage = requirementCoverage;
         RequirementCoverage = requirementCoverage.ToImmutableDictionary(
-            x => x.Key.CanonicalTag,
-            x => x.Value);
+            keySelector: static x => x.Key.CanonicalTag,
+            elementSelector: static x => x.Value);
         _scores = MatchProvenance.ToImmutableDictionary(
-            x => x.TargetTag,
-            x => x.RelevanceContribution);
+            keySelector: static x => x.TargetTag,
+            elementSelector: static x => x.RelevanceContribution);
         BaseRelevance = MatchProvenance.Sum(x => x.BaseContribution);
         DirectMatchBonus = MatchProvenance.Sum(x => x.DirectMatchBonus);
         Sum = BaseRelevance + DirectMatchBonus;
@@ -1539,5 +1568,75 @@ public static class ExperienceDatabaseSerializer
             experience.ValidateItemConfiguration();
         }
         return ret;
+    }
+}
+
+internal sealed class InvalidExperienceListConfigurationException : InvalidOperationException
+{
+    private InvalidExperienceListConfigurationException(
+        string message,
+        string? groupId = null,
+        string? relationship = null)
+        : base(message)
+    {
+        GroupId = groupId;
+        Relationship = relationship;
+    }
+
+    public string? GroupId { get; }
+
+    public string? Relationship { get; }
+
+    public static InvalidExperienceListConfigurationException DuplicateGroupId(string groupId)
+    {
+        var message = $"Named experience group ID '{groupId}' is declared more than once in one experience list.";
+        return new(message: message, groupId: groupId);
+    }
+
+    public static InvalidExperienceListConfigurationException EmptyGroup(string groupId)
+    {
+        var message = $"Named experience group '{groupId}' must contain at least one item.";
+        return new(message: message, groupId: groupId);
+    }
+
+    public static InvalidExperienceListConfigurationException ForeignGroupItem(string groupId)
+    {
+        var message = $"Named experience group '{groupId}' contains an item that does not belong to its experience list.";
+        return new(message: message, groupId: groupId);
+    }
+
+    public static InvalidExperienceListConfigurationException ForeignReference(string relationship)
+    {
+        var message = $"An experience item {relationship} references an item that does not belong to its experience list.";
+        return new(message: message, relationship: relationship);
+    }
+}
+
+internal sealed class ConflictingExperienceRequirementException : InvalidOperationException
+{
+    private ConflictingExperienceRequirementException(
+        ItemRequirement existingRequirement,
+        ItemRequirement requestedRequirement,
+        string message)
+        : base(message)
+    {
+        ExistingRequirement = existingRequirement;
+        RequestedRequirement = requestedRequirement;
+    }
+
+    public ItemRequirement ExistingRequirement { get; }
+
+    public ItemRequirement RequestedRequirement { get; }
+
+    public static ConflictingExperienceRequirementException Create(
+        ItemRequirement existingRequirement,
+        ItemRequirement requestedRequirement)
+    {
+        var message =
+            $"Experience item requirement is already configured as '{existingRequirement}' and cannot also be configured as '{requestedRequirement}'.";
+        return new(
+            existingRequirement: existingRequirement,
+            requestedRequirement: requestedRequirement,
+            message: message);
     }
 }

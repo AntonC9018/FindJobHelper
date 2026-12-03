@@ -68,8 +68,8 @@ internal static class ExplicitPageLayoutCalculator
         if (blockUnits.Count != layout.Blocks.Length)
         {
             throw new ArgumentException(
-                "Explicit layout content must be supplied for every layout block.",
-                nameof(blockUnits));
+                message: "Explicit layout content must be supplied for every layout block.",
+                paramName: nameof(blockUnits));
         }
 
         var pageHeight = usablePageHeight.ScaledPoints;
@@ -97,9 +97,9 @@ internal static class ExplicitPageLayoutCalculator
         for (var blockIndex = 0; blockIndex < blockUnits.Count; blockIndex++)
         {
             var units = blockUnits[blockIndex]
-                ?? throw new ArgumentException(
-                    $"Explicit layout block {blockIndex + 1} has null content.",
-                    nameof(blockUnits));
+                ?? throw NullExplicitLayoutBlockContentException.Create(
+                    blockNumber: blockIndex + 1,
+                    paramName: nameof(blockUnits));
             for (var unitIndex = 0; unitIndex < units.Count; unitIndex++)
             {
                 var unit = units[unitIndex];
@@ -109,10 +109,10 @@ internal static class ExplicitPageLayoutCalculator
                 {
                     return Failure(
                         ExplicitPageLayoutFailureKind.InvalidHeight,
-                        $"Layout unit in section '{unit.Section}' has a negative measured height.",
+                        message: $"Layout unit in section '{unit.Section}' has a negative measured height.",
                         blockIndex,
                         unit.Section,
-                        unit.EventTitle);
+                        eventTitle: unit.EventTitle);
                 }
                 if (unit.FreshPageHeight.ScaledPoints > pageHeight)
                 {
@@ -124,10 +124,10 @@ internal static class ExplicitPageLayoutCalculator
                         : $"Section '{unit.Section}'";
                     return Failure(
                         kind,
-                        $"{subject} requires {unit.FreshPageHeight.ScaledPoints}sp on a fresh page, exceeding the usable page height of {pageHeight}sp.",
+                        message: $"{subject} requires {unit.FreshPageHeight.ScaledPoints}sp on a fresh page, exceeding the usable page height of {pageHeight}sp.",
                         blockIndex,
                         unit.Section,
-                        unit.EventTitle);
+                        eventTitle: unit.EventTitle);
                 }
             }
         }
@@ -159,10 +159,10 @@ internal static class ExplicitPageLayoutCalculator
                         ? unit.FreshPageHeight.ScaledPoints
                         : unit.CurrentPageHeight.ScaledPoints;
                     var capacity = CapacityFor(
-                        pageNumber,
-                        pageHeight,
-                        footerHeight,
-                        layout.PageCount);
+                        pageNumber: pageNumber,
+                        pageHeight: pageHeight,
+                        footerHeight: footerHeight,
+                        finalPage: layout.PageCount);
                     if (checked(consumed + height) > capacity)
                     {
                         pageNumber = checked(pageNumber + 1);
@@ -170,10 +170,10 @@ internal static class ExplicitPageLayoutCalculator
                         {
                             return Failure(
                                 ExplicitPageLayoutFailureKind.BlockOverflow,
-                                FormatBlockOverflow(block, unit),
+                                message: FormatBlockOverflow(block, unit),
                                 blockIndex,
                                 unit.Section,
-                                unit.EventTitle,
+                                eventTitle: unit.EventTitle,
                                 blockResults,
                                 allPlacements);
                         }
@@ -181,18 +181,18 @@ internal static class ExplicitPageLayoutCalculator
                         usesFresh = true;
                         height = unit.FreshPageHeight.ScaledPoints;
                         capacity = CapacityFor(
-                            pageNumber,
-                            pageHeight,
-                            footerHeight,
-                            layout.PageCount);
+                            pageNumber: pageNumber,
+                            pageHeight: pageHeight,
+                            footerHeight: footerHeight,
+                            finalPage: layout.PageCount);
                         if (height > capacity)
                         {
                             return Failure(
                                 ExplicitPageLayoutFailureKind.BlockOverflow,
-                                FormatBlockOverflow(block, unit),
+                                message: FormatBlockOverflow(block, unit),
                                 blockIndex,
                                 unit.Section,
-                                unit.EventTitle,
+                                eventTitle: unit.EventTitle,
                                 blockResults,
                                 allPlacements);
                         }
@@ -202,11 +202,11 @@ internal static class ExplicitPageLayoutCalculator
                     consumed = checked(consumed + height);
                     forceFreshRepresentation = false;
                     var placement = new ExplicitPageLayoutPlacement(
-                        blockIndex,
-                        unitIndex,
+                        BlockIndex: blockIndex,
+                        UnitIndex: unitIndex,
                         unit.Section,
                         unit.EventTitle,
-                        pageNumber,
+                        PageNumber: pageNumber,
                         usesFresh,
                         new(height));
                     blockPlacements.Add(placement);
@@ -223,8 +223,8 @@ internal static class ExplicitPageLayoutCalculator
                 var blockResult = new ExplicitPageLayoutBlockResult(
                     block,
                     naturalPageCount,
-                    firstPlacementPage,
-                    lastPlacementPage,
+                    PhysicalFirstContentPage: firstPlacementPage,
+                    PhysicalLastContentPage: lastPlacementPage,
                     immutablePlacements);
                 blockResults.Add(blockResult);
             }
@@ -294,9 +294,14 @@ internal static class ExplicitPageLayoutCalculator
         long pageHeight,
         long footerHeight,
         int finalPage)
-        => pageNumber == finalPage
-            ? checked(pageHeight - footerHeight)
-            : pageHeight;
+    {
+        if (pageNumber == finalPage)
+        {
+            return checked(pageHeight - footerHeight);
+        }
+
+        return pageHeight;
+    }
 
     private static string FormatBlockOverflow(
         CvPageLayoutBlock block,
@@ -316,8 +321,37 @@ internal static class ExplicitPageLayoutCalculator
         string? eventTitle = null,
         ImmutableArray<ExplicitPageLayoutBlockResult>.Builder? blocks = null,
         ImmutableArray<ExplicitPageLayoutPlacement>.Builder? placements = null)
-        => new(
-            blocks is null ? [] : blocks.ToImmutable(),
-            placements is null ? [] : placements.ToImmutable(),
-            new(kind, message, blockIndex, section, eventTitle));
+    {
+        var blockResults = blocks is null ? [] : blocks.ToImmutable();
+        var placementResults = placements is null ? [] : placements.ToImmutable();
+        return new(
+            blockResults,
+            placementResults,
+            new(kind, Message: message, blockIndex, section, EventTitle: eventTitle));
+    }
+}
+
+internal sealed class NullExplicitLayoutBlockContentException : ArgumentException
+{
+    private NullExplicitLayoutBlockContentException(
+        int blockNumber,
+        string message,
+        string paramName)
+        : base(message: message, paramName: paramName)
+    {
+        BlockNumber = blockNumber;
+    }
+
+    public int BlockNumber { get; }
+
+    public static NullExplicitLayoutBlockContentException Create(
+        int blockNumber,
+        string paramName)
+    {
+        var message = $"Explicit layout block {blockNumber} has null content.";
+        return new(
+            blockNumber: blockNumber,
+            message: message,
+            paramName: paramName);
+    }
 }

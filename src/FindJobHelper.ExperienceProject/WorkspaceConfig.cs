@@ -55,7 +55,7 @@ public sealed record WorkspaceConfig
     {
         var fullPath = Path.GetFullPath(configFilePath);
         var jsoncText = File.ReadAllText(fullPath);
-        var document = JsonDocument.Parse(
+        using var document = JsonDocument.Parse(
             jsoncText,
             new JsonDocumentOptions
             {
@@ -64,18 +64,19 @@ public sealed record WorkspaceConfig
             });
 
         string? experienceProjectPath = null;
-        if (document.RootElement.TryGetProperty(ExperienceProjectKey, out var projectElement)
-            && projectElement.ValueKind == JsonValueKind.String)
+        var hasProperty = document.RootElement.TryGetProperty(ExperienceProjectKey, out var projectElement);
+        if (hasProperty && projectElement.ValueKind == JsonValueKind.String)
         {
             var projectValue = projectElement.GetString();
             if (!string.IsNullOrWhiteSpace(projectValue))
             {
+                var configDirectory = Path.GetDirectoryName(fullPath)!;
                 experienceProjectPath = Path.GetFullPath(
-                    projectValue,
-                    Path.GetDirectoryName(fullPath)!);
+                    path: projectValue,
+                    basePath: configDirectory);
             }
         }
 
-        return new WorkspaceConfig(fullPath, experienceProjectPath);
+        return new WorkspaceConfig(configFilePath: fullPath, experienceProjectPath: experienceProjectPath);
     }
 }

@@ -36,15 +36,17 @@ public sealed class CvArtifactPlanTests
     {
         var plan = CvArtifactPlan.Create(outputFormat, isDebug: true);
 
+        CvPlannedArtifact cleanArtifact = new(
+            CvArtifactKind.CleanMarkdown,
+            "ExampleAlex.md");
+        CvPlannedArtifact annotatedArtifact = new(
+            CvArtifactKind.AnnotatedMarkdown,
+            "ExampleAlex-debug.md");
         AssertPlan(
             plan,
             CvArtifactKind.AnnotatedMarkdown,
-            new CvPlannedArtifact(
-                CvArtifactKind.CleanMarkdown,
-                "ExampleAlex.md"),
-            new CvPlannedArtifact(
-                CvArtifactKind.AnnotatedMarkdown,
-                "ExampleAlex-debug.md"));
+            cleanArtifact,
+            annotatedArtifact);
     }
 
     private static void AssertPlan(
@@ -52,7 +54,7 @@ public sealed class CvArtifactPlanTests
         CvArtifactKind expectedOpenTarget,
         params CvPlannedArtifact[] expectedArtifacts)
     {
-        Assert.Equal(expectedArtifacts, plan.Artifacts.ToArray());
-        Assert.Equal(expectedOpenTarget, plan.OpenTarget);
+        Assert.Equal(expected: expectedArtifacts, actual: plan.Artifacts.ToArray());
+        Assert.Equal(expected: expectedOpenTarget, actual: plan.OpenTarget);
     }
 }

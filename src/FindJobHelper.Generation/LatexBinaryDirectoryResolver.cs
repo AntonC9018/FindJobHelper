@@ -17,13 +17,13 @@ public static class LatexBinaryDirectoryResolver
     {
         if (!string.IsNullOrWhiteSpace(commandLineDirectory))
         {
-            return FromDirectory("--latex-bin-directory", commandLineDirectory);
+            return FromDirectory(selectionSource: "--latex-bin-directory", directory: commandLineDirectory);
         }
 
         var environmentDirectory = Environment.GetEnvironmentVariable(EnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(environmentDirectory))
         {
-            return FromDirectory(EnvironmentVariable, environmentDirectory);
+            return FromDirectory(selectionSource: EnvironmentVariable, directory: environmentDirectory);
         }
 
         var localRoot = Environment.GetEnvironmentVariable(TeXLiveRootEnvironmentVariable);
@@ -45,8 +45,8 @@ public static class LatexBinaryDirectoryResolver
                          .OrderBy(static path => path, StringComparer.Ordinal))
             {
                 var result = TryResolveFromDirectory(
-                    "default local TeX Live 2026 installation",
-                    Path.GetFullPath(directory));
+                    selectionSource: "default local TeX Live 2026 installation",
+                    normalizedDirectory: Path.GetFullPath(directory));
                 if (result is not null)
                 {
                     return result;
@@ -65,8 +65,8 @@ public static class LatexBinaryDirectoryResolver
             }
 
             var result = TryResolveFromDirectory(
-                "PATH environment variable",
-                fullDirectory);
+                selectionSource: "PATH environment variable",
+                normalizedDirectory: fullDirectory);
             if (result is not null)
             {
                 return result;
@@ -99,26 +99,28 @@ public static class LatexBinaryDirectoryResolver
         var fullDirectory = TryNormalizePathDirectory(directory);
         if (fullDirectory is null)
         {
-            throw new InvalidOperationException(
-                $"LaTeX binary directory '{directory}' selected by {selectionSource} is not a valid path.");
+            throw LatexBinaryDirectoryResolutionException.InvalidDirectory(
+                selectionSource: selectionSource,
+                directory: directory);
         }
 
-        var result = TryResolveFromDirectory(selectionSource, fullDirectory);
+        var result = TryResolveFromDirectory(selectionSource: selectionSource, normalizedDirectory: fullDirectory);
         if (result is not null)
         {
             return result;
         }
 
-        throw new InvalidOperationException(
-            $"LaTeX binary directory '{fullDirectory}' selected by {selectionSource} must contain both latexmk and xelatex.");
+        throw LatexBinaryDirectoryResolutionException.MissingExecutables(
+            selectionSource: selectionSource,
+            directory: fullDirectory);
     }
 
     private static ResolvedLatexExecutables? TryResolveFromDirectory(
         string selectionSource,
         string normalizedDirectory)
     {
-        var latexmk = ResolveExecutable(normalizedDirectory, "latexmk");
-        var xelatex = ResolveExecutable(normalizedDirectory, "xelatex");
+        var latexmk = ResolveExecutable(directory: normalizedDirectory, name: "latexmk");
+        var xelatex = ResolveExecutable(directory: normalizedDirectory, name: "xelatex");
         if (latexmk is null)
         {
             return null;
@@ -129,20 +131,22 @@ public static class LatexBinaryDirectoryResolver
         }
 
         var executables =
-            new LatexExecutablePaths(latexmk, xelatex);
+            new LatexExecutablePaths(Latexmk: latexmk, XeLatex: xelatex);
         return new(
-            selectionSource,
-            normalizedDirectory,
+            SelectionSource: selectionSource,
+            Directory: normalizedDirectory,
             executables);
     }
 
     private static string? ResolveExecutable(string directory, string name)
     {
-        foreach (var extension in OperatingSystem.IsWindows()
-                     ? new[] { ".exe", ".cmd", ".bat", string.Empty }
-                     : new[] { string.Empty })
+        string[] extensions = OperatingSystem.IsWindows()
+            ? [".exe", ".cmd", ".bat", string.Empty]
+            : [string.Empty];
+        foreach (var extension in extensions)
         {
-            var path = Path.Combine(directory, name + extension);
+            var fileName = $"{name}{extension}";
+            var path = Path.Combine(directory, fileName);
             if (File.Exists(path))
             {
                 return path;
@@ -150,5 +154,46 @@ public static class LatexBinaryDirectoryResolver
         }
 
         return null;
+    }
+}
+
+internal sealed class LatexBinaryDirectoryResolutionException : InvalidOperationException
+{
+    private LatexBinaryDirectoryResolutionException(
+        string message,
+        string selectionSource,
+        string directory)
+        : base(message)
+    {
+        SelectionSource = selectionSource;
+        Directory = directory;
+    }
+
+    public string SelectionSource { get; }
+
+    public string Directory { get; }
+
+    public static LatexBinaryDirectoryResolutionException InvalidDirectory(
+        string selectionSource,
+        string directory)
+    {
+        var message =
+            $"LaTeX binary directory '{directory}' selected by {selectionSource} is not a valid path.";
+        return new(
+            message: message,
+            selectionSource: selectionSource,
+            directory: directory);
+    }
+
+    public static LatexBinaryDirectoryResolutionException MissingExecutables(
+        string selectionSource,
+        string directory)
+    {
+        var message =
+            $"LaTeX binary directory '{directory}' selected by {selectionSource} must contain both latexmk and xelatex.";
+        return new(
+            message: message,
+            selectionSource: selectionSource,
+            directory: directory);
     }
 }

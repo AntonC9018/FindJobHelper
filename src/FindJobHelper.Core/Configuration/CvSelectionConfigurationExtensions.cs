@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using FindJobHelper.Configuration;
 using FindJobHelper.CVGeneration;
 
@@ -9,13 +10,24 @@ namespace FindJobHelper.Core;
 // with CvConfigurationException from the Configuration assembly.
 public static class CvSelectionConfigurationExtensions
 {
+    [SuppressMessage(
+        category: "CodingRules",
+        checkId: "CR1600",
+        Justification = "CvConfigurationException is sealed in FindJobHelper.Configuration and already exposes the inner exception via InnerException and formatted text via Errors.")]
+    private static CvConfigurationException CreateConfigurationException(
+        string prefix,
+        Exception innerException)
+    {
+        return new($"{prefix}: {innerException.Message}", innerException);
+    }
+
     extension(CvSelectionConfiguration configuration)
     {
         public ConfiguredCvSearch BuildSearch(TagsDatabase tagsDatabase)
         {
             ArgumentNullException.ThrowIfNull(tagsDatabase);
             var tagInputs = configuration.RequiredTags
-                .Select(tag => (tag.Name, tag.Weight))
+                .Select(static tag => new NamedTagWeight(Tag: tag.Name, Weight: tag.Weight))
                 .ToArray();
 
             WeightedTags weightedTags;
@@ -52,7 +64,7 @@ public static class CvSelectionConfigurationExtensions
             }
             catch (ArgumentOutOfRangeException ex)
             {
-                throw new CvConfigurationException($"Invalid MMR configuration: {ex.Message}", ex);
+                throw CreateConfigurationException(prefix: "Invalid MMR configuration", innerException: ex);
             }
 
             var educationKey = new ExperienceKey("Education");
@@ -93,9 +105,9 @@ public static class CvSelectionConfigurationExtensions
             {
                 var search = builder.Build();
                 var bindings = new CvExperienceSectionBindings(
-                    educationKey,
-                    workKey,
-                    personalProjectsKey);
+                    educationKey: educationKey,
+                    workKey: workKey,
+                    personalProjectsKey: personalProjectsKey);
                 var skills = configuration.Skills
                     .Select(static skill => new RegularString(skill))
                     .ToImmutableArray();
@@ -105,19 +117,19 @@ public static class CvSelectionConfigurationExtensions
                 return new(
                     search,
                     bindings,
-                    skills,
-                    technologies,
+                    Skills: skills,
+                    Technologies: technologies,
                     configuration.SectionOrder,
                     configuration.PageCount,
                     configuration.PageLayout);
             }
             catch (ArgumentOutOfRangeException ex)
             {
-                throw new CvConfigurationException($"Invalid selection configuration: {ex.Message}", ex);
+                throw CreateConfigurationException(prefix: "Invalid selection configuration", innerException: ex);
             }
             catch (InvalidOperationException ex)
             {
-                throw new CvConfigurationException($"Invalid selection configuration: {ex.Message}", ex);
+                throw CreateConfigurationException(prefix: "Invalid selection configuration", innerException: ex);
             }
         }
     }

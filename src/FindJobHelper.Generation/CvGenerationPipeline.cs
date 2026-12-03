@@ -78,7 +78,7 @@ public sealed record CvGenerationPipelineResult
 public sealed class CvGenerationException : Exception
 {
     public CvGenerationException(string message, Exception innerException, string? retainedStagingDirectory)
-        : base(FormatMessage(message, innerException, retainedStagingDirectory), innerException)
+        : base(FormatMessage(message: message, innerException, retainedStagingDirectory: retainedStagingDirectory), innerException)
     {
         RetainedStagingDirectory = retainedStagingDirectory;
     }
@@ -91,9 +91,12 @@ public sealed class CvGenerationException : Exception
         string? retainedStagingDirectory)
     {
         var combined = $"{message} {innerException.Message}";
-        return retainedStagingDirectory is null
-            ? combined
-            : $"{combined} Retained generation files: '{retainedStagingDirectory}'.";
+        if (retainedStagingDirectory is null)
+        {
+            return combined;
+        }
+
+        return $"{combined} Retained generation files: '{retainedStagingDirectory}'.";
     }
 }
 
@@ -106,23 +109,27 @@ public static class CvGenerationPipeline
 {
     public static async Task<CvGenerationPipelineResult> RunAsync(
         CvGenerationPipelineRequest request,
-        CancellationToken cancellationToken) =>
-        await RunAsync(
+        CancellationToken cancellationToken)
+    {
+        return await RunAsync(
             request,
             request.Config,
             request.Config,
             CvGenerationKind.Standard,
             cancellationToken);
+    }
 
     public static async Task<CvGenerationPipelineResult> RunMasterAsync(
         MasterCvGenerationPipelineRequest request,
-        CancellationToken cancellationToken) =>
-        await RunAsync(
+        CancellationToken cancellationToken)
+    {
+        return await RunAsync(
             request,
             request.Config,
             null,
             CvGenerationKind.Master,
             cancellationToken);
+    }
 
     private static async Task<CvGenerationPipelineResult> RunAsync(
         CvGenerationPipelineRequestBase request,
@@ -148,8 +155,8 @@ public static class CvGenerationPipeline
         var latexExecutionOptions = CreateLatexExecutionOptions(fontConfiguration);
 
         await using var serviceProvider = await CvGenerationAppConfiguration.CreateApp(
-            loadedProvider.UserSecretsId,
-            request.WorkspaceConfigPath,
+            userSecretsId: loadedProvider.UserSecretsId,
+            workspaceConfigPath: request.WorkspaceConfigPath,
             latexExecutables.Paths,
             cancellationToken);
         var personalInfo = request.PersonalInfo is { } providedPersonalInfo
@@ -173,7 +180,7 @@ public static class CvGenerationPipeline
             });
         }
 
-        var location = new Location(personalInfo.City, personalInfo.Country);
+        var location = new Location(City: personalInfo.City, Country: personalInfo.Country);
         var currentModel = new CvDataModel
         {
             Name = new()
@@ -256,8 +263,8 @@ public static class CvGenerationPipeline
                 var artifactResult = await GenerateAndPublishArtifactsAsync(
                     artifactPlan,
                     currentModel,
-                    templatePath,
-                    fullOutputDirectory,
+                    templatePath: templatePath,
+                    outputDirectory: fullOutputDirectory,
                     pageCount,
                     pageLayout,
                     layoutMode,
@@ -275,8 +282,7 @@ public static class CvGenerationPipeline
                 {
                     return published.Paths;
                 }
-                throw new InvalidOperationException(
-                    $"Unsupported artifact generation result implementation '{artifactResult.GetType().FullName}'.");
+                throw new UnsupportedArtifactGenerationResultException(artifactResult.GetType());
             },
             cancellationToken);
 
@@ -302,8 +308,8 @@ public static class CvGenerationPipeline
             if (!File.Exists(requestedTemplatePath))
             {
                 throw new FileNotFoundException(
-                    "The requested CV template file was not found.",
-                    requestedTemplatePath);
+                    message: "The requested CV template file was not found.",
+                    fileName: requestedTemplatePath);
             }
 
             return requestedTemplatePath;
@@ -338,21 +344,26 @@ public static class CvGenerationPipeline
 
             var assembly = typeof(CvTemplate).Assembly;
             const string resourceName = "FindJobHelper.Core.data.cv_template_config.tex";
-            using var stream = assembly.GetManifestResourceStream(resourceName)
-                ?? throw new InvalidOperationException(
-                    $"The embedded CV template resource '{resourceName}' is missing.");
-            var directory = Path.Combine(
-                Path.GetTempPath(),
-                $"FindJobHelper-cv-template-{assembly.GetName().Version}");
+            using var stream = assembly.GetManifestResourceStream(resourceName);
+            if (stream is null)
+            {
+                throw new MissingEmbeddedTemplateResourceException(resourceName);
+            }
+
+            var tempRoot = Path.GetTempPath();
+            var assemblyVersion = assembly.GetName().Version;
+            var directoryName = $"FindJobHelper-cv-template-{assemblyVersion}";
+            var directory = Path.Combine(tempRoot, directoryName);
             Directory.CreateDirectory(directory);
             var templatePath = Path.Combine(directory, "cv_template_config.tex");
-            var tempPath = Path.Combine(directory, $"cv_template_config-{Guid.NewGuid():N}.tmp");
+            var tempFileName = $"cv_template_config-{Guid.NewGuid():N}.tmp";
+            var tempPath = Path.Combine(directory, tempFileName);
             using (var fileStream = File.Create(tempPath))
             {
                 stream.CopyTo(fileStream);
             }
 
-            File.Move(tempPath, templatePath, overwrite: true);
+            File.Move(sourceFileName: tempPath, destFileName: templatePath, overwrite: true);
             extractedTemplatePath = templatePath;
             return templatePath;
         }
@@ -370,20 +381,23 @@ public static class CvGenerationPipeline
             environments: LatexFontConfigurationResolver.GetEnvironmentValues());
     }
 
-    private static PersonalInfoOptions ClonePersonalInfo(PersonalInfoOptions source) => new()
+    private static PersonalInfoOptions ClonePersonalInfo(PersonalInfoOptions source)
     {
-        FirstName = source.FirstName,
-        LastName = source.LastName,
-        Profession = source.Profession,
-        City = source.City,
-        Country = source.Country,
-        Phone = source.Phone,
-        Email = source.Email,
-        GitHub = source.GitHub,
-        LinkedIn = source.LinkedIn,
-        YouTube = source.YouTube,
-        Portfolio = source.Portfolio,
-    };
+        return new()
+        {
+            FirstName = source.FirstName,
+            LastName = source.LastName,
+            Profession = source.Profession,
+            City = source.City,
+            Country = source.Country,
+            Phone = source.Phone,
+            Email = source.Email,
+            GitHub = source.GitHub,
+            LinkedIn = source.LinkedIn,
+            YouTube = source.YouTube,
+            Portfolio = source.Portfolio,
+        };
+    }
 
     private static void ApplyMasterExperiences(
         ExperienceDatabase database,
@@ -419,28 +433,30 @@ public static class CvGenerationPipeline
         return profession;
     }
 
-    private static ImmutableArray<LanguageProficiencyInfo> CreateDefaultLanguages() =>
-    [
-        new(
-            Language.Russian,
-            LanguageProficiencyLevel.Native),
-        new(
-            Language.English,
-            LanguageProficiencyLevel.C2,
-            Skills:
-            [
-                new("Technical Writing & Reading"),
-                new("Conversational Fluency"),
-            ]),
-        new(
-            Language.Romanian,
-            LanguageProficiencyLevel.B2,
-            Skills:
-            [
-                new("Technical Conversation"),
-                new("Tutoring"),
-            ]),
-    ];
+    private static ImmutableArray<LanguageProficiencyInfo> CreateDefaultLanguages()
+    {
+        return [
+            new(
+                Language.Russian,
+                LanguageProficiencyLevel.Native),
+            new(
+                Language.English,
+                LanguageProficiencyLevel.C2,
+                Skills:
+                [
+                    new("Technical Writing & Reading"),
+                    new("Conversational Fluency"),
+                ]),
+            new(
+                Language.Romanian,
+                LanguageProficiencyLevel.B2,
+                Skills:
+                [
+                    new("Technical Conversation"),
+                    new("Tutoring"),
+                ]),
+        ];
+    }
 
     private static ImmutableArray<CategorizedInfoList> CreateMetadataLists(
         ICvDocumentConfiguration configuration,
@@ -592,8 +608,8 @@ public static class CvGenerationPipeline
         };
         CvMarkdownRenderer.Render(model, renderMode, progress, writer);
         await File.WriteAllTextAsync(
-            stagedArtifactPath,
-            writer.ToString(),
+            path: stagedArtifactPath,
+            contents: writer.ToString(),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             cancellationToken);
         var workUnits = CvMarkdownRenderer.GetWorkUnitCount(model);
@@ -619,9 +635,9 @@ public static class CvGenerationPipeline
             CvGenerationProgressContext progress,
             CancellationToken cancellationToken)
     {
-        var stagingDirectory = Path.Combine(
-            Path.GetTempPath(),
-            $"FindJobHelper-{Guid.NewGuid():N}");
+        var tempRoot = Path.GetTempPath();
+        var stagingFolderName = $"FindJobHelper-{Guid.NewGuid():N}";
+        var stagingDirectory = Path.Combine(tempRoot, stagingFolderName);
         Directory.CreateDirectory(stagingDirectory);
         var retainStagingDirectory = false;
 
@@ -646,25 +662,29 @@ public static class CvGenerationPipeline
                     case CvArtifactKind.Pdf:
                         progress.BeginModule(
                             CvGenerationModule.CreatingTexFile);
+                        var texReporter = progress.Reporter(
+                            CvGenerationModule.CreatingTexFile);
+                        var pdfReporter = progress.Reporter(
+                            CvGenerationModule.RenderingPdf);
+                        GenerateParams templateParameters = new()
+                        {
+                            Model = model,
+                            CancellationToken = cancellationToken,
+                            TemplatePath = templatePath,
+                            OutputDirectory = stagingDirectory,
+                            PageCount = pageCount,
+                            PageLayout = pageLayout,
+                            LayoutMode = layoutMode,
+                            LatexExecutables = latexExecutables,
+                            FontOptions = fontOptions,
+                            ExecutionOptions = latexExecutionOptions,
+                        };
+                        LatexProgressReporters progressReporters = new(
+                            Tex: texReporter,
+                            Pdf: pdfReporter);
                         var artifacts = await CvTemplate.Generate(
-                            new()
-                            {
-                                Model = model,
-                                CancellationToken = cancellationToken,
-                                TemplatePath = templatePath,
-                                OutputDirectory = stagingDirectory,
-                                PageCount = pageCount,
-                                PageLayout = pageLayout,
-                                LayoutMode = layoutMode,
-                                LatexExecutables = latexExecutables,
-                                FontOptions = fontOptions,
-                                ExecutionOptions = latexExecutionOptions,
-                            },
-                            new(
-                                progress.Reporter(
-                                    CvGenerationModule.CreatingTexFile),
-                                progress.Reporter(
-                                    CvGenerationModule.RenderingPdf)));
+                            templateParameters,
+                            progressReporters);
                         if (artifacts is not GeneratedCvArtifacts generatedArtifacts)
                         {
                             retainStagingDirectory = true;
@@ -698,8 +718,8 @@ public static class CvGenerationPipeline
                         var stagedMarkdownPath = await StageMarkdownAsync(
                             model,
                             renderMode,
-                            artifact.FileName,
-                            stagingDirectory,
+                            fileName: artifact.FileName,
+                            stagingDirectory: stagingDirectory,
                             markdownProgress,
                             cancellationToken);
                         stagedArtifactPaths.Add(
@@ -725,8 +745,8 @@ public static class CvGenerationPipeline
                     outputDirectory,
                     artifact.FileName);
                 File.Move(
-                    stagedArtifactPaths[artifact.Kind],
-                    publishedArtifactPath,
+                    sourceFileName: stagedArtifactPaths[artifact.Kind],
+                    destFileName: publishedArtifactPath,
                     overwrite: true);
                 publishedArtifactPaths.Add(
                     artifact.Kind,
@@ -743,9 +763,9 @@ public static class CvGenerationPipeline
         {
             retainStagingDirectory = true;
             throw new CvGenerationException(
-                "CV generation failed.",
+                message: "CV generation failed.",
                 ex,
-                stagingDirectory);
+                retainedStagingDirectory: stagingDirectory);
         }
         finally
         {
@@ -803,4 +823,36 @@ public static class CvGenerationPipeline
 
     private sealed record ArtifactGenerationFailure(
         CvFailurePresentation Presentation) : IArtifactGenerationResult;
+}
+
+internal sealed class UnsupportedArtifactGenerationResultException : InvalidOperationException
+{
+    public UnsupportedArtifactGenerationResultException(Type resultType)
+        : base(FormatMessage(resultType))
+    {
+        ResultType = resultType;
+    }
+
+    public Type ResultType { get; }
+
+    private static string FormatMessage(Type resultType)
+    {
+        return $"Unsupported artifact generation result implementation '{resultType.FullName}'.";
+    }
+}
+
+internal sealed class MissingEmbeddedTemplateResourceException : InvalidOperationException
+{
+    public MissingEmbeddedTemplateResourceException(string resourceName)
+        : base(FormatMessage(resourceName))
+    {
+        ResourceName = resourceName;
+    }
+
+    public string ResourceName { get; }
+
+    private static string FormatMessage(string resourceName)
+    {
+        return $"The embedded CV template resource '{resourceName}' is missing.";
+    }
 }

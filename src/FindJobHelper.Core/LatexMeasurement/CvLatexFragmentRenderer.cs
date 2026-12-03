@@ -14,6 +14,7 @@ namespace FindJobHelper.CVGeneration;
 /// </summary>
 internal static class CvLatexFragmentRenderer
 {
+    private static readonly string DoubleNewLine = $"{Environment.NewLine}{Environment.NewLine}";
     private static FormattableString Empty { get; } = FormattableStringFactory.Create(string.Empty);
 
     public static FormattableString RenderSectionInner(
@@ -37,7 +38,19 @@ internal static class CvLatexFragmentRenderer
     public static FormattableString RenderProductionSection(
         Section section,
         FormattableString innerLatex)
-        => RenderProductionSection(section.ToString(), innerLatex);
+    {
+        if (innerLatex.Format.Length == 0)
+        {
+            return Empty;
+        }
+
+        var sectionLabel = LatexConverter.ToLatexString(section.ToString());
+        return $$"""
+            \begin{flowblock}{ {{sectionLabel}} }
+            {{innerLatex}}
+            \end{flowblock}
+            """;
+    }
 
     public static FormattableString RenderExplicitSection(
         Section section,
@@ -49,15 +62,21 @@ internal static class CvLatexFragmentRenderer
             renderLanguages: languages =>
             {
                 var inner = RenderLanguagesSectionInner(languages);
-                return inner.Format.Length == 0
-                    ? Empty
-                    : RenderExplicitUnit(
-                        section,
-                        eventDiagnostic: null,
-                        currentPrefix: Literal(@"\cvflowblockfitskip"),
-                        freshPrefix: Literal(@"\cvflowblocknewpageskip\cvflowblockfitskip"),
-                        body: inner,
-                        suffix: Literal(@"\cvexplicitsectionend"));
+                if (inner.Format.Length == 0)
+                {
+                    return Empty;
+                }
+
+                var currentPrefix = Literal(@"\cvflowblockfitskip");
+                var freshPrefix = Literal(@"\cvflowblocknewpageskip\cvflowblockfitskip");
+                var suffix = Literal(@"\cvexplicitsectionend");
+                return RenderExplicitUnit(
+                    section,
+                    eventDiagnostic: null,
+                    currentPrefix: currentPrefix,
+                    freshPrefix: freshPrefix,
+                    body: inner,
+                    suffix: suffix);
             },
             renderEvents: events => RenderExplicitEventsSection(
                 section,
@@ -81,22 +100,6 @@ internal static class CvLatexFragmentRenderer
                 section,
                 events,
                 progress));
-    }
-
-    private static FormattableString RenderProductionSection(
-        string sectionLabel,
-        FormattableString innerLatex)
-    {
-        if (innerLatex.Format.Length == 0)
-        {
-            return Empty;
-        }
-
-        return $$"""
-            \begin{flowblock}{ {{LatexConverter.ToLatexString(sectionLabel)}} }
-            {{innerLatex}}
-            \end{flowblock}
-            """;
     }
 
     public static FormattableString RenderLanguagesSectionInner(
@@ -146,7 +149,7 @@ internal static class CvLatexFragmentRenderer
         return $$"""
             \cvsection{ {{LatexConverter.ToLatexString(sectionName)}} }
 
-            {{Join(renderedEvents, Environment.NewLine + Environment.NewLine)}}
+            {{Join(renderedEvents, DoubleNewLine)}}
             """;
     }
 
@@ -161,6 +164,7 @@ internal static class CvLatexFragmentRenderer
         }
 
         var units = new List<FormattableString>(events.Length);
+        var sectionName = section.ToDisplayString();
         for (var index = 0; index < events.Length; index++)
         {
             var isFirst = index == 0;
@@ -174,19 +178,21 @@ internal static class CvLatexFragmentRenderer
             FormattableString suffix = isLast
                 ? Literal(@"\cvexplicitsectionend")
                 : Empty;
+            var body = RenderEvent(
+                events[index],
+                sectionName,
+                progress);
+            var eventDiagnostic = (index + 1).ToString(CultureInfo.InvariantCulture);
             units.Add(RenderExplicitUnit(
                 section,
-                (index + 1).ToString(CultureInfo.InvariantCulture),
-                currentPrefix,
-                freshPrefix,
-                RenderEvent(
-                    events[index],
-                    section.ToDisplayString(),
-                    progress),
-                suffix));
+                eventDiagnostic,
+                currentPrefix: currentPrefix,
+                freshPrefix: freshPrefix,
+                body: body,
+                suffix: suffix));
         }
 
-        return $"{Join(units, Environment.NewLine + Environment.NewLine)}";
+        return $"{Join(units, DoubleNewLine)}";
     }
 
     private static FormattableString RenderFlowingEventsSection(
@@ -200,6 +206,7 @@ internal static class CvLatexFragmentRenderer
         }
 
         var renderedEvents = new List<FormattableString>(events.Length);
+        var sectionName = section.ToDisplayString();
         for (var index = 0; index < events.Length; index++)
         {
             var currentPrefix = index == 0
@@ -208,16 +215,17 @@ internal static class CvLatexFragmentRenderer
             var freshPrefix = index == 0
                 ? $@"\cvflowblocknewpageskip\cvflowblockfitskip{RenderSectionChrome(section)}"
                 : Literal(@"\cvflowblocknewpageskip");
-            renderedEvents.Add(RenderFlowingEvent(
+            var renderedEvent = RenderFlowingEvent(
                 events[index],
-                section.ToDisplayString(),
-                currentPrefix,
-                freshPrefix,
-                progress));
+                sectionName,
+                currentPrefix: currentPrefix,
+                freshPrefix: freshPrefix,
+                progress);
+            renderedEvents.Add(renderedEvent);
         }
 
         return $$"""
-            {{Join(renderedEvents, Environment.NewLine + Environment.NewLine)}}
+            {{Join(renderedEvents, DoubleNewLine)}}
             \cvflowblocktrailingglue
             """;
     }
@@ -229,7 +237,8 @@ internal static class CvLatexFragmentRenderer
         FormattableString freshPrefix,
         FormattableString body,
         FormattableString suffix)
-        => $$"""
+    {
+        return $$"""
             \begin{cvexplicitunit}
             { {{LatexConverter.ToLatexString(section.ToString())}} }
             { {{LatexConverter.ToLatexString(eventDiagnostic ?? string.Empty)}} }
@@ -239,6 +248,7 @@ internal static class CvLatexFragmentRenderer
             {{body}}
             \end{cvexplicitunit}
             """;
+    }
 
     public static FormattableString RenderEvent(
         Event @event,
@@ -248,12 +258,13 @@ internal static class CvLatexFragmentRenderer
         var itemFragments = RenderEventItems(@event, sectionName, progress);
 
         FormattableString place = @event.Place.IsPersonal ? Empty : $"{LatexConverter.ToLatexString(@event.Place.Name)}";
+        var description = RenderRichText(@event.Text);
         return RenderEventCore(
-            $"{@event.DateRange}",
-            $"{LatexConverter.ToLatexString(@event.Title)}",
-            place,
-            $"{Join(itemFragments, Environment.NewLine)}",
-            RenderRichText(@event.Text));
+            date: $"{@event.DateRange}",
+            title: $"{LatexConverter.ToLatexString(@event.Title)}",
+            place: place,
+            items: $"{Join(itemFragments, Environment.NewLine)}",
+            description: description);
     }
 
     private static FormattableString RenderFlowingEvent(
@@ -293,12 +304,13 @@ internal static class CvLatexFragmentRenderer
         string? sectionName,
         LatexRenderProgressBuilder? progress)
     {
-        var itemFragments = new List<FormattableString>(
-            @event.SubItems.Length + (@event.Urls.IsEmpty ? 0 : 1));
+        var urlItemCount = @event.Urls.IsEmpty ? 0 : 1;
+        var itemCapacity = @event.SubItems.Length + urlItemCount;
+        var itemFragments = new List<FormattableString>(itemCapacity);
         for (var index = 0; index < @event.SubItems.Length; index++)
         {
-            var renderedItem = RenderEventItem(
-                RenderRichText(@event.SubItems[index].Text));
+            var itemContent = RenderRichText(@event.SubItems[index].Text);
+            var renderedItem = RenderEventItem(itemContent);
             if (progress is not null)
             {
                 var requiredSectionName = sectionName
@@ -333,23 +345,24 @@ internal static class CvLatexFragmentRenderer
             permanentItems = RenderEventItem($@"\textbf{{Links:}} {urls}");
         }
 
+        var description = RenderRichText(list.Description);
         return RenderEventCore(
-            $"{list.DateRange}",
-            $"{LatexConverter.ToLatexString(list.Title)}",
-            place,
-            permanentItems,
-            RenderRichText(list.Description));
+            date: $"{list.DateRange}",
+            title: $"{LatexConverter.ToLatexString(list.Title)}",
+            place: place,
+            items: permanentItems,
+            description: description);
     }
 
     public static FormattableString RenderExperienceHeading(ExperienceList list)
     {
         FormattableString place = list.Place.IsPersonal ? Empty : $"{LatexConverter.ToLatexString(list.Place.Name)}";
         return RenderEventCore(
-            $"{list.DateRange}",
-            $"{LatexConverter.ToLatexString(list.Title)}",
-            place,
-            Empty,
-            Empty);
+            date: $"{list.DateRange}",
+            title: $"{LatexConverter.ToLatexString(list.Title)}",
+            place: place,
+            items: Empty,
+            description: Empty);
     }
 
     public static FormattableString RenderExperienceItem(ExperienceListItem item)
@@ -530,7 +543,7 @@ internal static class CvLatexFragmentRenderer
         var rows = new List<FormattableString>(rowCount);
         for (var rowIndex = 0; rowIndex < rowCount; rowIndex++)
         {
-            var row = BuildContactRow(cells, rowIndex, columns);
+            var row = BuildContactRow(cells, rowIndex: rowIndex, columns: columns);
             rows.Add(row);
         }
 
@@ -618,9 +631,14 @@ internal static class CvLatexFragmentRenderer
     }
 
     private static FormattableString FormatCategoryValue(Category category, RegularString value)
-        => category.IsUrl
-            ? (FormattableString) $@"\url{{{LatexConverter.ToLatexString(value)}}}"
-            : $"{LatexConverter.ToLatexString(value)}";
+    {
+        if (category.IsUrl)
+        {
+            return $@"\url{{{LatexConverter.ToLatexString(value)}}}";
+        }
+
+        return $"{LatexConverter.ToLatexString(value)}";
+    }
 
     public static FormattableString RenderDocumentFooter(CvDataModel model)
     {

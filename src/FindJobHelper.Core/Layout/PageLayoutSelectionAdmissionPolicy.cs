@@ -39,7 +39,7 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
         ArgumentNullException.ThrowIfNull(sectionBindings);
         if (sectionOrder.Distinct().Count() != sectionOrder.Length)
         {
-            throw new ArgumentException("The CV section order cannot contain duplicates.", nameof(sectionOrder));
+            throw new ArgumentException(message: "The CV section order cannot contain duplicates.", paramName: nameof(sectionOrder));
         }
 
         _measurements = measurements;
@@ -61,14 +61,14 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             if (!sectionOrder.SequenceEqual(explicitPageLayout.SectionOrder))
             {
                 throw new ArgumentException(
-                    "The flattened section order must match the explicit page layout.",
-                    nameof(sectionOrder));
+                    message: "The flattened section order must match the explicit page layout.",
+                    paramName: nameof(sectionOrder));
             }
             if (pageCount.ExactCount != explicitPageLayout.PageCount)
             {
                 throw new ArgumentException(
-                    "The configured page count must equal the explicit layout's derived page count.",
-                    nameof(pageCount));
+                    message: "The configured page count must equal the explicit layout's derived page count.",
+                    paramName: nameof(pageCount));
             }
         }
 
@@ -92,13 +92,11 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             var chromeHeight = measurements.GetExperienceChromeHeight(identified.Id).ScaledPoints;
             if (HasNegativeHeight(headingHeight, chromeHeight))
             {
-                throw new CvMeasurementInvariantException(
-                    $"Measured experience heights for '{identified.Value.Title}' cannot be negative.");
+                throw CvMeasurementInvariantException.NegativeExperienceHeights(identified.Value.Title);
             }
             if (chromeHeight < headingHeight)
             {
-                throw new CvMeasurementInvariantException(
-                    $"Measured experience chrome for '{identified.Value.Title}' is smaller than its heading.");
+                throw CvMeasurementInvariantException.ExperienceChromeSmallerThanHeading(identified.Value.Title);
             }
         }
 
@@ -108,8 +106,7 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             _itemIds.Add(identified.Value, identified.Id);
             if (measurements.GetExperienceItemHeight(identified.Id).ScaledPoints < 0)
             {
-                throw new CvMeasurementInvariantException(
-                    $"Measured height for experience item '{identified.Id}' cannot be negative.");
+                throw CvMeasurementInvariantException.NegativeExperienceItemHeight(identified.Id);
             }
         }
 
@@ -119,13 +116,11 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             var freshChrome = measurements.GetFreshPageSectionChromeHeight(section).ScaledPoints;
             if (HasNegativeHeight(currentChrome, freshChrome))
             {
-                throw new CvMeasurementInvariantException(
-                    $"Measured section chrome for '{section}' cannot be negative.");
+                throw CvMeasurementInvariantException.NegativeSectionChrome(section);
             }
             if (freshChrome < currentChrome)
             {
-                throw new CvMeasurementInvariantException(
-                    $"Fresh-page wrapper for section '{section}' is shorter than its current-page wrapper.");
+                throw CvMeasurementInvariantException.ShorterFreshSectionWrapper(section);
             }
 
             if (ShouldMeasureSplitSection(section))
@@ -138,13 +133,11 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
                     .ScaledPoints;
                 if (HasNegativeHeight(currentStart, freshStart))
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Measured split-section start for '{section}' cannot be negative.");
+                    throw CvMeasurementInvariantException.NegativeSplitSectionStart(section);
                 }
                 if (freshStart < currentStart)
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Fresh-page split-section start for '{section}' is shorter than its current-page form.");
+                    throw CvMeasurementInvariantException.ShorterFreshSplitSectionStart(section);
                 }
             }
 
@@ -153,8 +146,7 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
                 var height = measurements.GetCurrentPageCompleteSectionHeight(section).ScaledPoints;
                 if (height < 0)
                 {
-                    throw new CvMeasurementInvariantException(
-                        $"Measured complete height for section '{section}' cannot be negative.");
+                    throw CvMeasurementInvariantException.NegativeCompleteSectionHeight(section);
                 }
                 if (height > 0)
                 {
@@ -168,8 +160,9 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             _currentLayout = CalculateLayout();
             if (!_currentLayout.Fits)
             {
-                throw new FixedCvContentLayoutException(
-                    $"Fixed CV content cannot satisfy the {LayoutDescription}: {_currentLayout.Failure!.Message}");
+                throw FixedCvContentLayoutException.CannotSatisfy(
+                    layoutDescription: LayoutDescription,
+                    failureMessage: _currentLayout.Failure!.Message);
             }
         }
         else
@@ -185,8 +178,9 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             _currentExplicitLayout = CalculateExplicitLayout();
             if (!_currentExplicitLayout.Fits)
             {
-                throw new FixedCvContentLayoutException(
-                    $"Fixed CV content cannot satisfy the {LayoutDescription}: {_currentExplicitLayout.Failure!.Message}");
+                throw FixedCvContentLayoutException.CannotSatisfy(
+                    layoutDescription: LayoutDescription,
+                    failureMessage: _currentExplicitLayout.Failure!.Message);
             }
         }
     }
@@ -197,13 +191,25 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
 
     public CvPageCount PageCount { get; }
 
-    internal int PredictedPageCount => _explicitPageLayout?.PageCount
-        ?? _currentLayout!.PageCount;
+    internal int PredictedPageCount
+    {
+        get
+        {
+            return _explicitPageLayout?.PageCount
+                ?? _currentLayout!.PageCount;
+        }
+    }
 
-    internal LatexHeight CurrentHeight => new(checked(
-        _measurements.DocumentHeader.ScaledPoints
-        + _measurements.DocumentFooter.ScaledPoints
-        + _sectionHeights.Values.Sum()));
+    internal LatexHeight CurrentHeight
+    {
+        get
+        {
+            return new(checked(
+                _measurements.DocumentHeader.ScaledPoints
+                + _measurements.DocumentFooter.ScaledPoints
+                + _sectionHeights.Values.Sum()));
+        }
+    }
 
     public SelectionAdmissionDecision Evaluate(SelectionAdmission admission)
     {
@@ -222,8 +228,8 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             return SelectionAdmissionDecision.Accepted;
         }
 
-        return SelectionAdmissionDecision.Reject(
-            $"the {LayoutDescription} cannot include it: {layout.Failure!.Message}");
+        var rejectionReason = $"the {LayoutDescription} cannot include it: {layout.Failure!.Message}";
+        return SelectionAdmissionDecision.Reject(rejectionReason);
 
         SelectionAdmissionDecision EvaluateExplicitLayout()
         {
@@ -301,8 +307,9 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             _currentLayout = CalculateLayout();
             if (!_currentLayout.Fits)
             {
-                throw new CvSelectionCommitException(
-                    $"Committed selection no longer satisfies the {LayoutDescription}: {_currentLayout.Failure!.Message}");
+                throw CvSelectionCommitException.CommittedSelectionNoLongerFits(
+                    layoutDescription: LayoutDescription,
+                    failureMessage: _currentLayout.Failure!.Message);
             }
         }
 
@@ -311,8 +318,9 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             _currentExplicitLayout = CalculateExplicitLayout();
             if (!_currentExplicitLayout.Fits)
             {
-                throw new CvSelectionCommitException(
-                    $"Committed selection no longer satisfies the {LayoutDescription}: {_currentExplicitLayout.Failure!.Message}");
+                throw CvSelectionCommitException.CommittedSelectionNoLongerFits(
+                    layoutDescription: LayoutDescription,
+                    failureMessage: _currentExplicitLayout.Failure!.Message);
             }
         }
     }
@@ -326,10 +334,10 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
         }
 
         if (TryGetPageCountMismatch(
-                out var required,
-                out var actualPageCount))
+                requiredPageCount: out var required,
+                actualPageCount: out var actualPageCount))
         {
-            throw new PredictedPageCountMismatchException(required, actualPageCount);
+            throw new PredictedPageCountMismatchException(configuredPageCount: required, predictedPageCount: actualPageCount);
         }
     }
 
@@ -347,8 +355,9 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
         }
         if (!_currentExplicitLayout.Fits)
         {
-            throw new CvSelectionCommitException(
-                $"Selected content does not fit the {LayoutDescription}: {_currentExplicitLayout.Failure!.Message}");
+            throw CvSelectionCommitException.SelectedContentDoesNotFit(
+                layoutDescription: LayoutDescription,
+                failureMessage: _currentExplicitLayout.Failure!.Message);
         }
 
         for (var index = 0; index < _currentExplicitLayout.Blocks.Length; index++)
@@ -380,13 +389,13 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
 
             var current = new LatexHeight(currentHeight);
             var fresh = _measurements.DeriveFreshPageSectionHeight(section, current);
-            sections.Add(new(section, current, fresh));
+            sections.Add(new(section, CurrentPageHeight: current, FreshPageHeight: fresh));
         }
 
         return PageLayoutCalculator.Calculate(
-            _measurements.UsablePageHeight,
-            _measurements.DocumentHeader,
-            _measurements.DocumentFooter,
+            usablePageHeight: _measurements.UsablePageHeight,
+            documentHeaderHeight: _measurements.DocumentHeader,
+            documentFooterHeight: _measurements.DocumentFooter,
             sections,
             PageCount);
     }
@@ -416,11 +425,13 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
                         .GetCurrentPageExplicitStaticSectionHeight(section);
                     if (current.ScaledPoints > 0)
                     {
-                        units.Add(new(
+                        var fresh = _measurements.GetFreshPageExplicitStaticSectionHeight(section);
+                        var unit = new ExplicitPageLayoutUnit(
                             section,
                             EventTitle: null,
-                            current,
-                            _measurements.GetFreshPageExplicitStaticSectionHeight(section)));
+                            CurrentPageHeight: current,
+                            FreshPageHeight: fresh);
+                        units.Add(unit);
                     }
                     continue;
                 }
@@ -436,9 +447,9 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
         }
 
         return ExplicitPageLayoutCalculator.Calculate(
-            _measurements.UsablePageHeight,
-            _measurements.DocumentHeader,
-            _measurements.DocumentFooter,
+            usablePageHeight: _measurements.UsablePageHeight,
+            documentHeaderHeight: _measurements.DocumentHeader,
+            documentFooterHeight: _measurements.DocumentFooter,
             _explicitPageLayout,
             blockUnits);
     }
@@ -452,23 +463,24 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
     {
         var events = _eventHeights
             .Where(pair => _eventSections[pair.Key] == section)
-            .Select(static pair => (List: pair.Key, Height: pair.Value))
+            .Select(static pair => new SectionEventHeight(List: pair.Key, Height: pair.Value))
             .ToList();
         if (TryGetEventOverride(
-                overriddenList,
+                overriddenList: overriddenList,
                 overriddenSection,
                 section,
-                out var eventOverride))
+                eventOverride: out var eventOverride))
         {
             var existingIndex = events.FindIndex(
-                pair => ReferenceEquals(pair.List, eventOverride));
+                pair => ReferenceEquals(objA: pair.List, objB: eventOverride));
+            var overrideEntry = new SectionEventHeight(List: eventOverride, Height: overriddenEventHeight);
             if (existingIndex >= 0)
             {
-                events[existingIndex] = (eventOverride, overriddenEventHeight);
+                events[existingIndex] = overrideEntry;
             }
             else
             {
-                events.Add((eventOverride, overriddenEventHeight));
+                events.Add(overrideEntry);
             }
         }
 
@@ -508,8 +520,8 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             var unit = new ExplicitPageLayoutUnit(
                 section,
                 selectedEvent.List.Title.Value,
-                currentHeight,
-                freshHeight);
+                CurrentPageHeight: currentHeight,
+                FreshPageHeight: freshHeight);
             units.Add(unit);
         }
     }
@@ -625,7 +637,12 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             return false;
         }
 
-        return _dynamicSections.Contains(section);
+        if (_dynamicSections.Contains(section))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private bool TryGetPageCountMismatch(
@@ -641,7 +658,12 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
 
         requiredPageCount = required;
         actualPageCount = _currentLayout!.PageCount;
-        return actualPageCount != required;
+        if (actualPageCount != required)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryGetEventOverride(
@@ -673,18 +695,31 @@ internal sealed class PageLayoutSelectionAdmissionPolicy : ISelectionAdmissionPo
             return false;
         }
 
-        return !_itemizedLists.Contains(list);
+        if (!_itemizedLists.Contains(list))
+        {
+            return true;
+        }
+
+        return false;
     }
+
+    private readonly record struct SectionEventHeight(ExperienceList List, long Height);
 
     private Section GetSection(ExperienceSelectionGroup group)
         => _sectionBindings.GetSection(group.Key);
 
-    private string LayoutDescription => PageCount.ExactCount switch
+    private string LayoutDescription
     {
-        _ when _explicitPageLayout is not null =>
+        get
+        {
+            return PageCount.ExactCount switch
+            {
+                _ when _explicitPageLayout is not null =>
             $"explicit {_explicitPageLayout.PageCount}-page layout",
-        1 => "configured one-page layout",
-        { } count => $"configured {count}-page layout",
-        null => "legacy unrestricted page layout",
-    };
+                1 => "configured one-page layout",
+                { } count => $"configured {count}-page layout",
+                null => "legacy unrestricted page layout",
+            };
+        }
+    }
 }

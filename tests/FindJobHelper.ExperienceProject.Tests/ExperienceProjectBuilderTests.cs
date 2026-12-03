@@ -8,12 +8,12 @@ public sealed class ExperienceProjectBuilderTests
     public void GetOutputDllPath_UsesProjectNameInsideOutputDirectory()
     {
         var dllPath = ExperienceProjectBuilder.GetOutputDllPath(
-            "/workspaces/ws/ExperienceDatabase/ExperienceDatabase.csproj",
-            "/workspaces/ws/build");
+            projectFile: "/workspaces/ws/ExperienceDatabase/ExperienceDatabase.csproj",
+            outputDirectory: "/workspaces/ws/build");
 
         Assert.Equal(
-            Path.Combine("/workspaces/ws/build", "ExperienceDatabase.dll"),
-            dllPath);
+            expected: Path.Combine("/workspaces/ws/build", "ExperienceDatabase.dll"),
+            actual: dllPath);
     }
 
     [Fact]
@@ -24,22 +24,25 @@ public sealed class ExperienceProjectBuilderTests
         var outputDirectory = Path.Combine(root, "build");
 
         var dllPath = await ExperienceProjectBuilder.BuildAsync(
-            projectFile,
-            outputDirectory);
+            projectFile: projectFile,
+            outputDirectory: outputDirectory);
 
         Assert.True(File.Exists(dllPath));
         Assert.Equal(
-            ExperienceProjectBuilder.GetOutputDllPath(projectFile, outputDirectory),
-            dllPath);
+            expected: ExperienceProjectBuilder.GetOutputDllPath(projectFile: projectFile, outputDirectory: outputDirectory),
+            actual: dllPath);
     }
 
     [Fact]
     public async Task BuildAsync_ThrowsDescriptiveException_WhenProjectIsMissing()
     {
+        var root = CreateTempDirectory();
+        var projectFile = Path.Combine(root, "Missing.csproj");
+        var outputDirectory = Path.Combine(root, "build");
         await Assert.ThrowsAsync<ExperienceProjectBuildException>(
             () => ExperienceProjectBuilder.BuildAsync(
-                Path.Combine(CreateTempDirectory(), "Missing.csproj"),
-                Path.Combine(CreateTempDirectory(), "build")));
+                projectFile: projectFile,
+                outputDirectory: outputDirectory));
     }
 
     private static async Task<string> WriteFixtureProjectAsync(string root)
@@ -48,8 +51,8 @@ public sealed class ExperienceProjectBuilderTests
         Directory.CreateDirectory(projectDirectory);
         var projectFile = Path.Combine(projectDirectory, "FixtureProject.csproj");
         await File.WriteAllTextAsync(
-            projectFile,
-            """
+            path: projectFile,
+            contents: """
             <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
                     <TargetFramework>net10.0</TargetFramework>
@@ -59,8 +62,8 @@ public sealed class ExperienceProjectBuilderTests
             </Project>
             """);
         await File.WriteAllTextAsync(
-            Path.Combine(projectDirectory, "Fixture.cs"),
-            "namespace FixtureProject; public static class Fixture { }");
+            path: Path.Combine(projectDirectory, "Fixture.cs"),
+            contents: "namespace FixtureProject; public static class Fixture { }");
         return projectFile;
     }
 

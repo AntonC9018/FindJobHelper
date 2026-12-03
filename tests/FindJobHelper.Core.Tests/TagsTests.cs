@@ -5,35 +5,54 @@ public sealed class TagsTests
     [Fact]
     public void TransitiveCBA()
     {
-        var (tags, db) = CreateOkTags(tags =>
+        var built = CreateOkTags(
+            tags =>
         {
-            tags.b.IsIncludedIn(tags.a).By(0.9f).WhichIsIncludedInIt().By(0.9f);
-            tags.c.IsIncludedIn(tags.b).By(0.9f).WhichIsIncludedInIt().By(0.9f);
+            tags.b.IsIncludedIn(tags.a)
+                    .By(0.9f)
+                    .WhichIsIncludedInIt()
+                    .By(0.9f);
+            tags.c.IsIncludedIn(tags.b)
+                    .By(0.9f)
+                    .WhichIsIncludedInIt()
+                    .By(0.9f);
         });
-        _ = db;
+        _ = built.Database;
 
-        Equal(0.8f, tags.c.Relations.GetOverlapWith(tags.a));
+        Equal(0.8f, built.Tags.c.Relations.GetOverlapWith(built.Tags.a));
     }
 
     [Fact(Skip = "Currently ignoring this case, because it gets complicated.")]
     public void PointedAtTagDoesntLinkBack_IsAnError()
     {
-        var (tags, errors) = Errors(tags =>
+        var result = Errors(tags =>
         {
             tags.a.IsIncludedIn(tags.b).By(0.9f);
         });
-        var err = Assert.Single(errors);
-        Assert.Equal(new NotEnoughInformationToImplyInclusionTransitively
+        var err = Assert.Single(result.Errors);
+        Assert.Equal(expected: new NotEnoughInformationToImplyInclusionTransitively
         {
-            TagA = tags.a,
-            TagB = tags.b,
-        }, err);
+            TagA = result.Tags.a,
+            TagB = result.Tags.b,
+        }, actual: err);
     }
 
     private static void Equal(float a, OverlapScore b)
     {
-        Assert.Equal(a, b.Value, tolerance: 0.001f);
+        Assert.Equal(expected: a, actual: b.Value, tolerance: 0.001f);
     }
+
+    private readonly record struct CreatedTagsSetup(
+        TagsDatabaseCreateResult Result,
+        Tags<TagBuilder> Tags);
+
+    private readonly record struct TagBuildErrorsResult(
+        Tags<Tag> Tags,
+        List<TagsDatabaseCreationError> Errors);
+
+    private readonly record struct BuiltTagsResult(
+        Tags<TagNode> Tags,
+        TagsDatabase Database);
 
     private sealed class Tags<T> : KnownTags<T>
     {
@@ -46,7 +65,7 @@ public sealed class TagsTests
         public required T e { get; init; }
     }
 
-    private static (TagsDatabaseCreateResult, Tags<TagBuilder>) CreateTestTags(
+    private static CreatedTagsSetup CreateTestTags(
         Action<Tags<TagBuilder>> configure)
     {
         var builder = new TagsDatabaseBuilder();
@@ -61,27 +80,26 @@ public sealed class TagsTests
         configure(t);
 
         var tagsResult = builder.Build();
-        return (tagsResult, t);
+        return new(tagsResult, t);
     }
 
-    private (Tags<Tag> Tags, List<TagsDatabaseCreationError> Errors) Errors(
+    private TagBuildErrorsResult Errors(
         Action<Tags<TagBuilder>> configure)
     {
-        var (tagsResult, t) = CreateTestTags(configure);
-        _ = t;
-        Assert.NotNull(tagsResult.Errors);
-        var tags = t.Map(x => new Tag(x.Name));
-        return (tags, tagsResult.Errors);
+        var setup = CreateTestTags(configure);
+        Assert.NotNull(setup.Result.Errors);
+        var tags = setup.Tags.Map(x => new Tag(x.Name));
+        return new(tags, setup.Result.Errors);
     }
 
-    private (Tags<TagNode> Tags, TagsDatabase Database) CreateOkTags(
+    private BuiltTagsResult CreateOkTags(
         Action<Tags<TagBuilder>> configure)
     {
-        var (tagsResult, t) = CreateTestTags(configure);
-        Assert.Empty(tagsResult.Errors ?? []);
-        var db = tagsResult.Database!;
-        var tags = t.Map(x => db.Find(x.Name));
-        return (tags, db);
+        var setup = CreateTestTags(configure);
+        Assert.Empty(setup.Result.Errors ?? []);
+        var db = setup.Result.Database!;
+        var tags = setup.Tags.Map(x => db.Find(x.Name));
+        return new(tags, db);
     }
 
 }

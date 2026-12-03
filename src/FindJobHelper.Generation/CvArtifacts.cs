@@ -35,29 +35,29 @@ public sealed record CvArtifactPlan(
         if (Path.IsPathRooted(baseFileName))
         {
             throw new ArgumentException(
-                "Base file name must not be a rooted path.",
-                nameof(baseFileName));
+                message: "Base file name must not be a rooted path.",
+                paramName: nameof(baseFileName));
         }
 
         if (baseFileName.Contains('/'))
         {
             throw new ArgumentException(
-                "Base file name must not contain directory separators.",
-                nameof(baseFileName));
+                message: "Base file name must not contain directory separators.",
+                paramName: nameof(baseFileName));
         }
 
         if (baseFileName.Contains('\\'))
         {
             throw new ArgumentException(
-                "Base file name must not contain directory separators.",
-                nameof(baseFileName));
+                message: "Base file name must not contain directory separators.",
+                paramName: nameof(baseFileName));
         }
 
         if (baseFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
             throw new ArgumentException(
-                "Base file name contains invalid file name characters.",
-                nameof(baseFileName));
+                message: "Base file name contains invalid file name characters.",
+                paramName: nameof(baseFileName));
         }
         var pdf = new CvPlannedArtifact(CvArtifactKind.Pdf, $"{baseFileName}.pdf");
         var cleanMarkdown = new CvPlannedArtifact(

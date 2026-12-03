@@ -16,9 +16,9 @@ public sealed class ExperienceSearchTests
     public void Search_ExclusionKeepsHigherRankedItemAndUsesUnrelatedFallback()
     {
         var tag = new Tag("a");
-        var high = Item("high", (tag, 10));
-        var conflicting = Item("conflicting", (tag, 9));
-        var fallback = Item("fallback", (tag, 8));
+        var high = TaggedItem("high", tag, 10);
+        var conflicting = TaggedItem("conflicting", tag, 9);
+        var fallback = TaggedItem("fallback", tag, 8);
         var list = Experience("work", ExperienceType.Job, 2025, high, conflicting, fallback);
         list = new ExperienceList
         {
@@ -27,32 +27,41 @@ public sealed class ExperienceSearchTests
             DateRange = list.DateRange,
             Type = list.Type,
             Items = list.Items,
-            ItemExclusionSets = [new ExperienceItemExclusionSet { Items = [high, conflicting] }],
+            ItemExclusionSets = [new ExperienceItemExclusionSet
+            {
+            Items = [high, conflicting]
+            }],
         };
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
-        builder.Mmr(new MmrOptions(1, 1, 0));
-        builder.Configure(WorkKey, _ => true, options => options.ItemBudget = 2);
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
+        builder.Mmr(new MmrOptions(RelevanceWeight: 1, 1, SaturationPenalty: 0));
+        builder.Configure(WorkKey, _ => true, options =>
+        {
+            options.ItemBudget = 2;
+        });
 
         var result = builder.Build().Run([list], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "high", "fallback" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "high", "fallback" }, actual: workTexts);
         Assert.DoesNotContain(
             result.Diagnostics.Items,
-            trace => ReferenceEquals(trace.Item, conflicting));
+            trace => ReferenceEquals(objA: trace.Item, objB: conflicting));
     }
 
     [Fact]
     public void Search_MutuallyExclusiveAlwaysItemsKeepFirstCandidate()
     {
         var tag = new Tag("a");
-        var first = RequiredItem(
+        var first = RequiredTaggedItem(
             "first",
             ItemRequirement.Always,
-            (tag, 1));
-        var excluded = RequiredItem(
+            tag,
+            1);
+        var excluded = RequiredTaggedItem(
             "excluded",
             ItemRequirement.Always,
-            (tag, 1));
+            tag,
+            1);
         var list = Experience("work", ExperienceType.Job, 2025, first, excluded);
         list = new ExperienceList
         {
@@ -69,20 +78,24 @@ public sealed class ExperienceSearchTests
                 },
             ],
         };
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
-        builder.Configure(WorkKey, _ => true, options => options.ItemBudget = 1);
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
+        builder.Configure(WorkKey, _ => true, options =>
+        {
+            options.ItemBudget = 1;
+        });
 
         var result = builder.Build().Run([list], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "first" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "first" }, actual: workTexts);
     }
 
     [Fact]
     public void Search_RejectsCandidateWhenDependencyClosureContainsMutuallyExclusiveItems()
     {
         var tag = new Tag("a");
-        var dependency = Item("dependency", (tag, 1));
-        var candidate = ItemDependingOn("candidate", [dependency], (tag, 10));
+        var dependency = TaggedItem("dependency", tag, 1);
+        var candidate = TaggedItemDependingOn("candidate", [dependency], tag, 10);
         var list = Experience("work", ExperienceType.Job, 2025, dependency, candidate);
         list = new ExperienceList
         {
@@ -91,14 +104,21 @@ public sealed class ExperienceSearchTests
             DateRange = list.DateRange,
             Type = list.Type,
             Items = list.Items,
-            ItemExclusionSets = [new ExperienceItemExclusionSet { Items = [dependency, candidate] }],
+            ItemExclusionSets = [new ExperienceItemExclusionSet
+            {
+            Items = [dependency, candidate]
+            }],
         };
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
-        builder.Configure(WorkKey, _ => true, options => options.ItemBudget = 2);
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
+        builder.Configure(WorkKey, _ => true, options =>
+        {
+            options.ItemBudget = 2;
+        });
 
         var result = builder.Build().Run([list], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "dependency" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "dependency" }, actual: workTexts);
     }
 
     [Fact]
@@ -106,23 +126,27 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(WorkKey, _ => true);
 
-        var result = builder.Build().Run([
+        var firstItem = TaggedItem("first", tag, 10);
+        var secondItem = TaggedItem("second", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("first", (tag, 10)),
-                Item("second", (tag, 9))),
+                firstItem,
+                secondItem),
         ], NoOpProgressReporter.Instance);
         var budget = Assert.Single(result.Diagnostics.Budgets);
 
-        Assert.Equal(new[] { "first", "second" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(0, budget.RequestedMinimum);
-        Assert.Equal(int.MaxValue, budget.RequestedMaximum);
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "first", "second" }, actual: workTexts);
+        Assert.Equal(expected: 0, actual: budget.RequestedMinimum);
+        Assert.Equal(expected: int.MaxValue, actual: budget.RequestedMaximum);
     }
 
     [Fact]
@@ -132,8 +156,8 @@ public sealed class ExperienceSearchTests
         var tagB = new Tag("b");
 
         var builder = NewBuilder(WeightedTags.Create([
-            (tagA, 1),
-            (tagB, 1),
+            new ConfiguredTagWeight(tagA, 1),
+            new ConfiguredTagWeight(tagB, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0.9f,
@@ -147,22 +171,28 @@ public sealed class ExperienceSearchTests
         builder.Configure(WorkKey, e => e.Type == ExperienceType.Job);
         builder.Configure(ProjectKey, e => e.Type == ExperienceType.Project);
 
-        var result = builder.Build().Run([
+        var workItemA = TaggedItem("work-a", tagA, 10);
+        var projectItemA = TaggedItem("project-a", tagA, 9);
+        var projectItemB = TaggedItem("project-b", tagB, 5);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("work-a", (tagA, 10))),
+                workItemA),
             Experience(
                 "project",
                 ExperienceType.Project,
                 2024,
-                Item("project-a", (tagA, 9)),
-                Item("project-b", (tagB, 5))),
+                projectItemA,
+                projectItemB),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "work-a" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(new[] { "project-b" }, Texts(result.Get(ProjectKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        var projectTexts = SectionTexts(result, ProjectKey);
+        Assert.Equal(expected: new[] { "work-a" }, actual: workTexts);
+        Assert.Equal(expected: new[] { "project-b" }, actual: projectTexts);
     }
 
     [Fact]
@@ -173,9 +203,9 @@ public sealed class ExperienceSearchTests
         var tagC = new Tag("c");
 
         var builder = NewBuilder(WeightedTags.Create([
-            (tagA, 1),
-            (tagB, 1),
-            (tagC, 1),
+            new ConfiguredTagWeight(tagA, 1),
+            new ConfiguredTagWeight(tagB, 1),
+            new ConfiguredTagWeight(tagC, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
@@ -190,26 +220,35 @@ public sealed class ExperienceSearchTests
         builder.Configure(
             ProjectKey,
             e => e.Type == ExperienceType.Project,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
-        var result = builder.Build().Run([
+        var workItemA = TaggedItem("work-a", tagA, 10);
+        var projectItemB = TaggedItem("project-b", tagB, 9);
+        var projectItemC = TaggedItem("project-c", tagC, 8);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("work-a", (tagA, 10))),
+                workItemA),
             Experience(
                 "project",
                 ExperienceType.Project,
                 2024,
-                Item("project-b", (tagB, 9)),
-                Item("project-c", (tagC, 8))),
+                projectItemB,
+                projectItemC),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "work-a" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        var projectTexts = SectionTexts(result, ProjectKey);
+        Assert.Equal(expected: new[] { "work-a" }, actual: workTexts);
         Assert.Equal(
-            new[] { "project-b", "project-c" },
-            Texts(result.Get(ProjectKey)));
+            expected: new[] { "project-b", "project-c" },
+            actual: projectTexts);
     }
 
     [Fact]
@@ -218,8 +257,8 @@ public sealed class ExperienceSearchTests
         var tagA = new Tag("a");
         var tagB = new Tag("b");
         var builder = NewBuilder(WeightedTags.Create([
-            (tagA, 1),
-            (tagB, 1),
+            new ConfiguredTagWeight(tagA, 1),
+            new ConfiguredTagWeight(tagB, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
@@ -234,20 +273,24 @@ public sealed class ExperienceSearchTests
                 opts.ItemBudget = 2;
             });
 
-        var result = builder.Build().Run([
+        var firstItem = TaggedItem("first", tagA, 10);
+        var secondItem = TaggedItem("second", tagB, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("first", (tagA, 10)),
-                Item("second", (tagB, 9))),
+                firstItem,
+                secondItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "first", "second" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "first", "second" }, actual: workTexts);
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(0, budget.RequestedMinimum);
-        Assert.Equal(2, budget.RequestedMaximum);
-        Assert.Equal(0, budget.RemainingMaximumBudget);
+        Assert.Equal(expected: 0, actual: budget.RequestedMinimum);
+        Assert.Equal(expected: 2, actual: budget.RequestedMaximum);
+        Assert.Equal(expected: 0, actual: budget.RemainingMaximumBudget);
     }
 
     [Fact]
@@ -256,8 +299,8 @@ public sealed class ExperienceSearchTests
         var tagA = new Tag("a");
         var tagB = new Tag("b");
         var builder = NewBuilder(WeightedTags.Create([
-            (tagA, 1),
-            (tagB, 1),
+            new ConfiguredTagWeight(tagA, 1),
+            new ConfiguredTagWeight(tagB, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0,
@@ -266,14 +309,21 @@ public sealed class ExperienceSearchTests
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
-        var result = builder.Build().Run([
-            Experience("first", ExperienceType.Job, 2025, Item("first", (tagA, 10))),
-            Experience("second", ExperienceType.Job, 2024, Item("second", (tagB, 9))),
+        var firstItem = TaggedItem("first", tagA, 10);
+        var secondItem = TaggedItem("second", tagB, 9);
+        var result = builder.Build()
+            .Run([
+            Experience("first", ExperienceType.Job, 2025, firstItem),
+            Experience("second", ExperienceType.Job, 2024, secondItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "first", "second" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "first", "second" }, actual: workTexts);
     }
 
     [Fact]
@@ -281,7 +331,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
@@ -296,23 +346,28 @@ public sealed class ExperienceSearchTests
                 opts.PreserveOneItemPerList = false;
             });
 
-        var result = builder.Build().Run([
+        var strongestItem = TaggedItem("strongest", tag, 10);
+        var secondStrongestItem = TaggedItem("second strongest", tag, 9);
+        var weakItem = TaggedItem("weak", tag, 1);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "strong",
                 ExperienceType.Project,
                 2025,
-                Item("strongest", (tag, 10)),
-                Item("second strongest", (tag, 9))),
+                strongestItem,
+                secondStrongestItem),
             Experience(
                 "weak",
                 ExperienceType.Project,
                 2024,
-                Item("weak", (tag, 1))),
+                weakItem),
         ], NoOpProgressReporter.Instance);
 
+        var projectTexts = SectionTexts(result, ProjectKey);
         Assert.Equal(
-            new[] { "strongest", "second strongest" },
-            Texts(result.Get(ProjectKey)));
+            expected: new[] { "strongest", "second strongest" },
+            actual: projectTexts);
     }
 
     [Fact]
@@ -320,7 +375,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0,
@@ -329,18 +384,25 @@ public sealed class ExperienceSearchTests
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
-        var result = builder.Build().Run([
+        var seedItem = TaggedItem("seed", tag, 10);
+        var skippedItem = TaggedItem("skipped", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("seed", (tag, 10)),
-                Item("skipped", (tag, 9))),
+                seedItem,
+                skippedItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "seed" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "seed" }, actual: workTexts);
     }
 
     [Fact]
@@ -348,7 +410,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0.9f,
@@ -358,19 +420,23 @@ public sealed class ExperienceSearchTests
             WorkKey,
             e => e.Type == ExperienceType.Job);
 
-        var result = builder.Build().Run([
+        var seedItem = TaggedItem("seed", tag, 10);
+        var negativeItem = TaggedItem("negative", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("seed", (tag, 10)),
-                Item("negative", (tag, 9))),
+                seedItem,
+                negativeItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "seed" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "seed" }, actual: workTexts);
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(int.MaxValue, budget.RequestedMaximum);
-        Assert.Equal(1, budget.ActualCount);
+        Assert.Equal(expected: int.MaxValue, actual: budget.RequestedMaximum);
+        Assert.Equal(expected: 1, actual: budget.ActualCount);
     }
 
     [Fact]
@@ -378,7 +444,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0,
@@ -393,16 +459,20 @@ public sealed class ExperienceSearchTests
                 opts.ItemBudget = 2;
             });
 
-        var result = builder.Build().Run([
+        var seedItem = TaggedItem("seed", tag, 10);
+        var minimumItem = TaggedItem("minimum", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("seed", (tag, 10)),
-                Item("minimum", (tag, 9))),
+                seedItem,
+                minimumItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "seed", "minimum" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "seed", "minimum" }, actual: workTexts);
     }
 
     [Fact]
@@ -410,7 +480,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0,
@@ -426,26 +496,30 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 5;
             });
 
-        var result = builder.Build().Run([
+        var seedItem = TaggedItem("seed", tag, 10);
+        var rejectedItem = TaggedItem("rejected", tag, 4);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("seed", (tag, 10)),
-                Item("rejected", (tag, 4))),
+                seedItem,
+                rejectedItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "seed" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "seed" }, actual: workTexts);
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(2, budget.RequestedMinimum);
-        Assert.Equal(1, budget.ActualCount);
+        Assert.Equal(expected: 2, actual: budget.RequestedMinimum);
+        Assert.Equal(expected: 1, actual: budget.ActualCount);
     }
 
     [Fact]
     public void Search_RejectsMinimumBudgetAboveTotal()
     {
         var builder = NewBuilder(WeightedTags.Create([
-            (new Tag("a"), 1),
+            new ConfiguredTagWeight(new Tag("a"), 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -458,14 +532,14 @@ public sealed class ExperienceSearchTests
 
         var exception = Assert.Throws<ArgumentException>(() => builder.Build());
 
-        Assert.Contains("must not exceed", exception.Message);
+        Assert.Contains(expectedSubstring: "must not exceed", actualString: exception.Message);
     }
 
     [Fact]
     public void SearchBuilder_UsesConfiguredBudgets()
     {
         var tag = new Tag("a");
-        var tags = WeightedTags.Create([(tag, 1)]);
+        var tags = WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]);
         var builder = NewBuilder(tags);
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0,
@@ -481,39 +555,47 @@ public sealed class ExperienceSearchTests
                 options.ScoreLowerBound = 0;
             });
 
-        var result = builder.Build().Run([
+        var seedItem = TaggedItem("seed", tag, 10);
+        var minimumItem = TaggedItem("minimum", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("seed", (tag, 10)),
-                Item("minimum", (tag, 9))),
-        ], NoOpProgressReporter.Instance).Get(WorkKey);
+                seedItem,
+                minimumItem),
+        ], NoOpProgressReporter.Instance)
+            .Get(WorkKey);
 
-        Assert.Equal(new[] { "seed", "minimum" }, Texts(result));
+        Assert.Equal(expected: new[] { "seed", "minimum" }, actual: Texts(result));
     }
 
     [Fact]
     public void SearchBuilder_DefaultsMissingBudgetsToUnboundedRange()
     {
         var tag = new Tag("a");
-        var tags = WeightedTags.Create([(tag, 1)]);
+        var tags = WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]);
         var builder = NewBuilder(tags);
         builder.Configure(WorkKey, static _ => true);
 
-        var result = builder.Build().Run([
+        var firstItem = TaggedItem("first", tag, 10);
+        var secondItem = TaggedItem("second", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("first", (tag, 10)),
-                Item("second", (tag, 9))),
+                firstItem,
+                secondItem),
         ], NoOpProgressReporter.Instance);
         var budget = Assert.Single(result.Diagnostics.Budgets);
 
-        Assert.Equal(new[] { "first", "second" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(0, budget.RequestedMinimum);
-        Assert.Equal(int.MaxValue, budget.RequestedMaximum);
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "first", "second" }, actual: workTexts);
+        Assert.Equal(expected: 0, actual: budget.RequestedMinimum);
+        Assert.Equal(expected: int.MaxValue, actual: budget.RequestedMaximum);
     }
 
     [Fact]
@@ -521,7 +603,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -540,20 +622,24 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 6;
             });
 
-        var result = builder.Build().Run([
+        var workItemA = TaggedItem("work-a", tag, 5);
+        var projectItemA = TaggedItem("project-a", tag, 5);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("work-a", (tag, 5))),
+                workItemA),
             Experience(
                 "project",
                 ExperienceType.Project,
                 2024,
-                Item("project-a", (tag, 5))),
+                projectItemA),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "work-a" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "work-a" }, actual: workTexts);
         Assert.Empty(result.Get(ProjectKey));
     }
 
@@ -564,8 +650,8 @@ public sealed class ExperienceSearchTests
         var tagB = new Tag("b");
         var unmatched = new Tag("unmatched");
         var builder = NewBuilder(WeightedTags.Create([
-            (tagA, 0.5f),
-            (tagB, 2f),
+            new ConfiguredTagWeight(tagA, 0.5f),
+            new ConfiguredTagWeight(tagB, 2f),
         ]));
         builder.Configure(
             WorkKey,
@@ -576,12 +662,16 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 0;
             });
 
+        var refA = new TagReference(tagA, 8);
+        var refB = new TagReference(tagB, 3);
+        var refUnmatched = new TagReference(unmatched, 10);
         var sourceItem = Item(
             "work-a",
-            (tagA, 8),
-            (tagB, 3),
-            (unmatched, 10));
-        var result = builder.Build().Run([
+            refA,
+            refB,
+            refUnmatched);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -592,21 +682,22 @@ public sealed class ExperienceSearchTests
         var @event = Assert.Single(result.Get(WorkKey));
         var subItem = Assert.Single(@event.SubItems);
         var eventDebugTags = @event.DebugInfo.TagScores
-            .Select(x => (Tag: x.Tag.Value, x.Score))
+            .Select(x => new ExpectedDebugTagScore(x.Tag.Value, x.Score))
             .ToArray();
         var debugTags = subItem.DebugInfo.TagScores
-            .Select(x => (Tag: x.Tag.Value, x.Score))
+            .Select(x => new ExpectedDebugTagScore(x.Tag.Value, x.Score))
             .ToArray();
 
-        Assert.Equal(0.72f, @event.DebugInfo.Score, tolerance: 0.0001f);
-        Assert.Equal(0.72f, subItem.DebugInfo.Score, tolerance: 0.0001f);
-        Assert.Same(sourceItem.Text, subItem.Text);
-        Assert.Equal(
-            new[] { (Tag: "b", Score: 6f), (Tag: "a", Score: 4f) },
-            eventDebugTags);
-        Assert.Equal(
-            new[] { (Tag: "b", Score: 6f), (Tag: "a", Score: 4f) },
-            debugTags);
+        Assert.Equal(expected: 0.72f, actual: @event.DebugInfo.Score, tolerance: 0.0001f);
+        Assert.Equal(expected: 0.72f, actual: subItem.DebugInfo.Score, tolerance: 0.0001f);
+        Assert.Same(expected: sourceItem.Text, actual: subItem.Text);
+        ExpectedDebugTagScore[] expectedScores =
+        [
+            new(Tag: "b", Score: 6f),
+            new(Tag: "a", Score: 4f),
+        ];
+        Assert.Equal(expected: expectedScores, actual: eventDebugTags);
+        Assert.Equal(expected: expectedScores, actual: debugTags);
     }
 
     [Fact]
@@ -614,7 +705,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0.9f,
@@ -629,61 +720,70 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 0;
             });
 
-        var result = builder.Build().Run([
+        var firstItem = TaggedItem("first", tag, 10);
+        var secondItem = TaggedItem("second", tag, 9);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("first", (tag, 10)),
-                Item("second", (tag, 9))),
+                firstItem,
+                secondItem),
         ], NoOpProgressReporter.Instance);
 
         var subItems = Assert.Single(result.Get(WorkKey)).SubItems;
-        Assert.Equal(2, subItems.Length);
-        Assert.Equal(0.9f, subItems[0].DebugInfo.Score, tolerance: 0.0001f);
-        Assert.InRange(subItems[1].DebugInfo.Score, 0.209f, 0.211f);
-        Assert.Equal(9, Assert.Single(subItems[1].DebugInfo.TagScores).Score);
-        Assert.Equal(
-            9,
-            Assert.Single(subItems[1].DebugInfo.RequirementCoverage).Score);
+        Assert.Equal(expected: 2, actual: subItems.Length);
+        Assert.Equal(expected: 0.9f, actual: subItems[0].DebugInfo.Score, tolerance: 0.0001f);
+        Assert.InRange(actual: subItems[1].DebugInfo.Score, low: 0.209f, high: 0.211f);
+        var singleTagScore = Assert.Single(subItems[1].DebugInfo.TagScores);
+        Assert.Equal(expected: 9, actual: singleTagScore.Score);
+        var singleCoverage = Assert.Single(subItems[1].DebugInfo.RequirementCoverage);
+        Assert.Equal(expected: 9, actual: singleCoverage.Score);
         var breakdown = Assert.IsType<MmrScoreBreakdown>(
             subItems[1].DebugInfo.MmrScoreBreakdown);
         Assert.InRange(
-            breakdown.NormalizedMmrScore,
-            0.209f,
-            0.211f);
+            actual: breakdown.NormalizedMmrScore,
+            low: 0.209f,
+            high: 0.211f);
     }
 
     [Fact]
     public void Search_RecencyBoostFavorsNewerRemainingCandidate()
     {
         var tag = new Tag("a");
+        var newerSeed = TaggedItem("newer-seed", tag, 10);
+        var newerExtra = TaggedItem("newer-extra", tag, 8);
         var newer = Experience(
             "newer",
             ExperienceType.Job,
             2024,
-            Item("newer-seed", (tag, 10)),
-            Item("newer-extra", (tag, 8)));
+            newerSeed,
+            newerExtra);
+        var olderSeed = TaggedItem("older-seed", tag, 10);
+        var olderExtra = TaggedItem("older-extra", tag, 9);
         var older = Experience(
             "older",
             ExperienceType.Job,
             2019,
-            Item("older-seed", (tag, 10)),
-            Item("older-extra", (tag, 9)));
+            olderSeed,
+            olderExtra);
 
         var withoutBoost = Run(recencyBoost: 0);
         var withBoost = Run(recencyBoost: 0.5f);
 
+        var withoutBoostTexts = SectionTexts(withoutBoost, WorkKey);
+        var withBoostTexts = SectionTexts(withBoost, WorkKey);
         Assert.Equal(
-            new[] { "newer-seed", "older-seed", "older-extra" },
-            Texts(withoutBoost.Get(WorkKey)));
+            expected: new[] { "newer-seed", "older-seed", "older-extra" },
+            actual: withoutBoostTexts);
         Assert.Equal(
-            new[] { "newer-seed", "newer-extra", "older-seed" },
-            Texts(withBoost.Get(WorkKey)));
+            expected: new[] { "newer-seed", "newer-extra", "older-seed" },
+            actual: withBoostTexts);
 
         SearchResult Run(float recencyBoost)
         {
-            var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+            var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
             builder.Mmr(new MmrOptions(
                 RelevanceWeight: 1,
                 SaturationQuota: 1,
@@ -704,7 +804,7 @@ public sealed class ExperienceSearchTests
     public void Search_DirectBoostCanMoveCandidateAcrossScoreLowerBound()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             _ => true,
@@ -715,15 +815,18 @@ public sealed class ExperienceSearchTests
                 options.DirectMatchBoost = 0.5f;
             });
 
-        var result = builder.Build().Run([
-            Experience("work", ExperienceType.Job, 2025, Item("boosted", (tag, 4))),
+        var boostedItem = TaggedItem("boosted", tag, 4);
+        var result = builder.Build()
+            .Run([
+            Experience("work", ExperienceType.Job, 2025, boostedItem),
         ], NoOpProgressReporter.Instance);
         var trace = Assert.Single(result.Diagnostics.Items);
 
-        Assert.Equal(new[] { "boosted" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(4, trace.ScoreBreakdown.BaseRelevance);
-        Assert.Equal(2, trace.ScoreBreakdown.DirectMatchBonus);
-        Assert.Equal(6, trace.ScoreBreakdown.RawRelevance);
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "boosted" }, actual: workTexts);
+        Assert.Equal(expected: 4, actual: trace.ScoreBreakdown.BaseRelevance);
+        Assert.Equal(expected: 2, actual: trace.ScoreBreakdown.DirectMatchBonus);
+        Assert.Equal(expected: 6, actual: trace.ScoreBreakdown.RawRelevance);
     }
 
     [Fact]
@@ -739,8 +842,8 @@ public sealed class ExperienceSearchTests
         var tagsResult = tagBuilder.Build();
         Assert.Empty(tagsResult.Errors ?? []);
         var query = tagsResult.Database!.Weighted([
-            ("Indirect", 1),
-            ("Target", 0.4f),
+            new NamedTagWeight("Indirect", 1),
+            new NamedTagWeight("Target", 0.4f),
         ]);
         var builder = NewBuilder(query);
         builder.Mmr(new MmrOptions(
@@ -757,37 +860,43 @@ public sealed class ExperienceSearchTests
                 options.RecencyBoost = 0.25f;
             });
 
-        var result = builder.Build().Run([
-            Experience("older", ExperienceType.Job, 2019, Item("older", (new("Target"), 10))),
-            Experience("newer", ExperienceType.Job, 2024, Item("newer", (new("Target"), 10))),
+        var targetTag = new Tag("Target");
+        var olderItem = TaggedItem("older", targetTag, 10);
+        var newerItem = TaggedItem("newer", targetTag, 10);
+        var result = builder.Build()
+            .Run([
+            Experience("older", ExperienceType.Job, 2019, olderItem),
+            Experience("newer", ExperienceType.Job, 2024, newerItem),
         ], NoOpProgressReporter.Instance);
         var breakdown = Assert.Single(
             result.Diagnostics.Items,
             x => x.Event.Title.Value == "newer").ScoreBreakdown;
 
-        Assert.Equal(10, breakdown.BaseRelevance);
-        Assert.Equal(2, breakdown.DirectMatchBonus);
-        Assert.Equal(12, breakdown.RawRelevance);
-        Assert.Equal(0.25f, breakdown.AppliedRecencyBoost);
-        Assert.Equal(2.5f, breakdown.RecencyBonus);
-        Assert.Equal(14.5f, breakdown.AdjustedPreMmrRelevance);
-        Assert.Equal(1, breakdown.NormalizedMmrScore);
+        Assert.Equal(expected: 10, actual: breakdown.BaseRelevance);
+        Assert.Equal(expected: 2, actual: breakdown.DirectMatchBonus);
+        Assert.Equal(expected: 12, actual: breakdown.RawRelevance);
+        Assert.Equal(expected: 0.25f, actual: breakdown.AppliedRecencyBoost);
+        Assert.Equal(expected: 2.5f, actual: breakdown.RecencyBonus);
+        Assert.Equal(expected: 14.5f, actual: breakdown.AdjustedPreMmrRelevance);
+        Assert.Equal(expected: 1, actual: breakdown.NormalizedMmrScore);
     }
 
     [Fact]
     public void Search_RequiredAndDependencyItemsUseResolvedSectionDirectBoost()
     {
         var tag = new Tag("a");
-        var dependency = Item("dependency", (tag, 4));
-        var dependent = ItemDependingOn(
+        var dependency = TaggedItem("dependency", tag, 4);
+        var dependent = TaggedItemDependingOn(
             "dependent",
             [dependency],
-            (tag, 10));
-        var always = RequiredItem(
+            tag,
+            10);
+        var always = RequiredTaggedItem(
             "always",
             ItemRequirement.Always,
-            (tag, 6));
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+            tag,
+            6);
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             _ => true,
@@ -797,7 +906,8 @@ public sealed class ExperienceSearchTests
                 options.DirectMatchBoost = 0.5f;
             });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -807,25 +917,27 @@ public sealed class ExperienceSearchTests
                 dependency),
         ], NoOpProgressReporter.Instance);
         var byText = result.Diagnostics.Items.ToDictionary(
-            x => x.Item.Text.ToString()!,
-            x => x);
+            keySelector: x => x.Item.Text.ToString()!,
+            elementSelector: x => x);
 
-        Assert.Equal(3, byText.Count);
-        Assert.Equal(3, byText["always"].ScoreBreakdown.DirectMatchBonus);
-        Assert.Equal(5, byText["dependent"].ScoreBreakdown.DirectMatchBonus);
-        Assert.Equal(2, byText["dependency"].ScoreBreakdown.DirectMatchBonus);
-        Assert.Equal(SelectionItemReason.RequiredAlways, byText["always"].Reason);
-        Assert.Equal(SelectionItemReason.Dependency, byText["dependency"].Reason);
+        Assert.Equal(expected: 3, actual: byText.Count);
+        Assert.Equal(expected: 3, actual: byText["always"].ScoreBreakdown.DirectMatchBonus);
+        Assert.Equal(expected: 5, actual: byText["dependent"].ScoreBreakdown.DirectMatchBonus);
+        Assert.Equal(expected: 2, actual: byText["dependency"].ScoreBreakdown.DirectMatchBonus);
+        Assert.Equal(expected: SelectionItemReason.RequiredAlways, actual: byText["always"].Reason);
+        Assert.Equal(expected: SelectionItemReason.Dependency, actual: byText["dependency"].Reason);
     }
 
     [Fact]
     public void Search_BoostsDoNotChangeSimilaritySaturationOrCoverage()
     {
         var tag = new Tag("a");
+        var firstItem = TaggedItem("first", tag, 10);
+        var secondItem = TaggedItem("second", tag, 9);
         var experiences = new[]
         {
-            Experience("newer", ExperienceType.Job, 2024, Item("first", (tag, 10))),
-            Experience("older", ExperienceType.Job, 2019, Item("second", (tag, 9))),
+            Experience("newer", ExperienceType.Job, 2024, firstItem),
+            Experience("older", ExperienceType.Job, 2019, secondItem),
         };
 
         var unboosted = Run(directMatchBoost: 0, recencyBoost: 0);
@@ -838,20 +950,20 @@ public sealed class ExperienceSearchTests
             x => x.Item.Text.ToString() == "second");
 
         Assert.Equal(
-            unboostedSecond.Matches.RequirementCoverage.OrderBy(
+            expected: unboostedSecond.Matches.RequirementCoverage.OrderBy(
                 static x => x.Key.Name),
-            boostedSecond.Matches.RequirementCoverage.OrderBy(
+            actual: boostedSecond.Matches.RequirementCoverage.OrderBy(
                 static x => x.Key.Name));
         Assert.Equal(
-            unboostedSecond.ScoreBreakdown.MaximumCosineSimilarity,
-            boostedSecond.ScoreBreakdown.MaximumCosineSimilarity);
+            expected: unboostedSecond.ScoreBreakdown.MaximumCosineSimilarity,
+            actual: boostedSecond.ScoreBreakdown.MaximumCosineSimilarity);
         Assert.Equal(
-            unboostedSecond.ScoreBreakdown.Saturation,
-            boostedSecond.ScoreBreakdown.Saturation);
+            expected: unboostedSecond.ScoreBreakdown.Saturation,
+            actual: boostedSecond.ScoreBreakdown.Saturation);
 
         SearchResult Run(float directMatchBoost, float recencyBoost)
         {
-            var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+            var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
             builder.Mmr(new MmrOptions(
                 RelevanceWeight: 0.9f,
                 SaturationQuota: 1,
@@ -865,7 +977,8 @@ public sealed class ExperienceSearchTests
                     options.DirectMatchBoost = directMatchBoost;
                     options.RecencyBoost = recencyBoost;
                 });
-            return builder.Build().Run(
+            return builder.Build()
+                .Run(
                 experiences,
                 NoOpProgressReporter.Instance);
         }
@@ -875,7 +988,7 @@ public sealed class ExperienceSearchTests
     public void Search_RecencyBoostInterpolatesLinearlyBetweenSectionDates()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
             SaturationQuota: 1,
@@ -889,32 +1002,37 @@ public sealed class ExperienceSearchTests
                 options.RecencyBoost = 0.5f;
             });
 
-        var result = builder.Build().Run([
-            Experience("oldest", ExperienceType.Job, 2019, Item("oldest", (tag, 10))),
-            Experience("middle", ExperienceType.Job, 2024, Item("middle", (tag, 10))),
-            Experience("newest", ExperienceType.Job, 2029, Item("newest", (tag, 10))),
+        var oldestItem = TaggedItem("oldest", tag, 10);
+        var middleItem = TaggedItem("middle", tag, 10);
+        var newestItem = TaggedItem("newest", tag, 10);
+        var result = builder.Build()
+            .Run([
+            Experience("oldest", ExperienceType.Job, 2019, oldestItem),
+            Experience("middle", ExperienceType.Job, 2024, middleItem),
+            Experience("newest", ExperienceType.Job, 2029, newestItem),
         ], NoOpProgressReporter.Instance);
 
         var oldest = Assert.Single(result.Diagnostics.Items, x => x.Event.Title.Value == "oldest");
         var middle = Assert.Single(result.Diagnostics.Items, x => x.Event.Title.Value == "middle");
         var newest = Assert.Single(result.Diagnostics.Items, x => x.Event.Title.Value == "newest");
-        Assert.Equal(10, oldest.ScoreBreakdown.AdjustedPreMmrRelevance);
+        Assert.Equal(expected: 10, actual: oldest.ScoreBreakdown.AdjustedPreMmrRelevance);
         Assert.InRange(
-            middle.ScoreBreakdown.AdjustedPreMmrRelevance,
-            12.5f,
-            12.501f);
-        Assert.Equal(15, newest.ScoreBreakdown.AdjustedPreMmrRelevance);
-        Assert.InRange(oldest.DebugScore, 0.666f, 0.667f);
-        Assert.InRange(middle.DebugScore, 0.833f, 0.834f);
-        Assert.Equal(1, newest.DebugScore);
-        Assert.Equal(10, Assert.Single(newest.DebugTagScores).Score);
+            actual: middle.ScoreBreakdown.AdjustedPreMmrRelevance,
+            low: 12.5f,
+            high: 12.501f);
+        Assert.Equal(expected: 15, actual: newest.ScoreBreakdown.AdjustedPreMmrRelevance);
+        Assert.InRange(actual: oldest.DebugScore, low: 0.666f, high: 0.667f);
+        Assert.InRange(actual: middle.DebugScore, low: 0.833f, high: 0.834f);
+        Assert.Equal(expected: 1, actual: newest.DebugScore);
+        var newestTagScore = Assert.Single(newest.DebugTagScores);
+        Assert.Equal(expected: 10, actual: newestTagScore.Score);
     }
 
     [Fact]
     public void Search_RecencyBoostDoesNothingWithoutDateSpread()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
             SaturationQuota: 1,
@@ -928,16 +1046,19 @@ public sealed class ExperienceSearchTests
                 options.RecencyBoost = 10;
             });
 
-        var result = builder.Build().Run([
-            Experience("first", ExperienceType.Job, 2024, Item("first", (tag, 10))),
-            Experience("second", ExperienceType.Job, 2024, Item("second", (tag, 10))),
+        var firstItem = TaggedItem("first", tag, 10);
+        var secondItem = TaggedItem("second", tag, 10);
+        var result = builder.Build()
+            .Run([
+            Experience("first", ExperienceType.Job, 2024, firstItem),
+            Experience("second", ExperienceType.Job, 2024, secondItem),
         ], NoOpProgressReporter.Instance);
 
         Assert.All(result.Diagnostics.Items, item =>
         {
-            Assert.Equal(0, item.ScoreBreakdown.RecencyBonus);
-            Assert.Equal(10, item.ScoreBreakdown.AdjustedPreMmrRelevance);
-            Assert.Equal(1, item.DebugScore);
+            Assert.Equal(expected: 0, actual: item.ScoreBreakdown.RecencyBonus);
+            Assert.Equal(expected: 10, actual: item.ScoreBreakdown.AdjustedPreMmrRelevance);
+            Assert.Equal(expected: 1, actual: item.DebugScore);
         });
     }
 
@@ -945,7 +1066,7 @@ public sealed class ExperienceSearchTests
     public void Search_RecencyBoostDoesNotAffectScoreLowerBound()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
@@ -956,23 +1077,27 @@ public sealed class ExperienceSearchTests
                 options.RecencyBoost = 10;
             });
 
-        var result = builder.Build().Run([
-            Experience("older", ExperienceType.Job, 2019, Item("eligible", (tag, 5))),
-            Experience("newer", ExperienceType.Job, 2024, Item("below threshold", (tag, 4))),
+        var eligibleItem = TaggedItem("eligible", tag, 5);
+        var belowThresholdItem = TaggedItem("below threshold", tag, 4);
+        var result = builder.Build()
+            .Run([
+            Experience("older", ExperienceType.Job, 2019, eligibleItem),
+            Experience("newer", ExperienceType.Job, 2024, belowThresholdItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "eligible" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "eligible" }, actual: workTexts);
         var trace = Assert.Single(result.Diagnostics.Items);
-        Assert.Equal(5, trace.ScoreBreakdown.BaseRelevance);
-        Assert.Equal(0, trace.ScoreBreakdown.RecencyBonus);
-        Assert.Equal(0.72f, trace.DebugScore, tolerance: 0.0001f);
+        Assert.Equal(expected: 5, actual: trace.ScoreBreakdown.BaseRelevance);
+        Assert.Equal(expected: 0, actual: trace.ScoreBreakdown.RecencyBonus);
+        Assert.Equal(expected: 0.72f, actual: trace.DebugScore, tolerance: 0.0001f);
     }
 
     [Fact]
     public void Search_RecencyBoostUsesIndependentSectionDateRanges()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
             SaturationQuota: 1,
@@ -994,11 +1119,16 @@ public sealed class ExperienceSearchTests
                 options.RecencyBoost = 1;
             });
 
-        var result = builder.Build().Run([
-            Experience("old work", ExperienceType.Job, 1999, Item("old work", (tag, 10))),
-            Experience("new work", ExperienceType.Job, 2009, Item("new work", (tag, 10))),
-            Experience("old project", ExperienceType.Project, 2019, Item("old project", (tag, 10))),
-            Experience("new project", ExperienceType.Project, 2020, Item("new project", (tag, 10))),
+        var oldWorkItem = TaggedItem("old work", tag, 10);
+        var newWorkItem = TaggedItem("new work", tag, 10);
+        var oldProjectItem = TaggedItem("old project", tag, 10);
+        var newProjectItem = TaggedItem("new project", tag, 10);
+        var result = builder.Build()
+            .Run([
+            Experience("old work", ExperienceType.Job, 1999, oldWorkItem),
+            Experience("new work", ExperienceType.Job, 2009, newWorkItem),
+            Experience("old project", ExperienceType.Project, 2019, oldProjectItem),
+            Experience("new project", ExperienceType.Project, 2020, newProjectItem),
         ], NoOpProgressReporter.Instance);
 
         AssertBreakdown("old work", adjusted: 10, normalizedRank: 0.5f);
@@ -1015,11 +1145,11 @@ public sealed class ExperienceSearchTests
                 result.Diagnostics.Items,
                 x => x.Event.Title.Value == title);
             Assert.Equal(
-                adjusted,
-                trace.ScoreBreakdown.AdjustedPreMmrRelevance);
+                expected: adjusted,
+                actual: trace.ScoreBreakdown.AdjustedPreMmrRelevance);
             Assert.Equal(
-                normalizedRank,
-                trace.DebugScore,
+                expected: normalizedRank,
+                actual: trace.DebugScore,
                 tolerance: 0.0001f);
         }
     }
@@ -1028,7 +1158,7 @@ public sealed class ExperienceSearchTests
     public void Search_RecencyBoostTreatsOngoingExperienceAsEndingToday()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 1,
             SaturationQuota: 1,
@@ -1043,20 +1173,26 @@ public sealed class ExperienceSearchTests
             });
         var search = builder.Build();
 
+        var completedRange = CompletedRange(startYear: 2019, endYear: 2020);
+        var completedItem = TaggedItem("completed", tag, 10);
+        var ongoingStart = new OptionalDateParts(Year: 2024, Month: 6);
+        var ongoingRange = DateRange.Ongoing(ongoingStart);
+        var ongoingItem = TaggedItem("ongoing", tag, 10);
+        var referenceDate = new DateOnly(year: 2025, month: 7, day: 1);
         var result = search.Run(
             [
-                Experience(
+                ExperienceInRange(
                     "completed",
                     ExperienceType.Job,
-                    DateRange.Completed(new(2019), new(2020)),
-                    Item("completed", (tag, 10))),
-                Experience(
+                    completedRange,
+                    completedItem),
+                ExperienceInRange(
                     "ongoing",
                     ExperienceType.Job,
-                    DateRange.Ongoing(new(2024, 6)),
-                    Item("ongoing", (tag, 10))),
+                    ongoingRange,
+                    ongoingItem),
             ],
-            new DateOnly(2025, 7, 1),
+            referenceDate,
             NoOpProgressReporter.Instance);
 
         var completed = Assert.Single(
@@ -1065,17 +1201,17 @@ public sealed class ExperienceSearchTests
         var ongoing = Assert.Single(
             result.Diagnostics.Items,
             x => x.Event.Title.Value == "ongoing");
-        Assert.Equal(10, completed.ScoreBreakdown.AdjustedPreMmrRelevance);
-        Assert.Equal(15, ongoing.ScoreBreakdown.AdjustedPreMmrRelevance);
-        Assert.InRange(completed.DebugScore, 0.666f, 0.667f);
-        Assert.Equal(1, ongoing.DebugScore);
+        Assert.Equal(expected: 10, actual: completed.ScoreBreakdown.AdjustedPreMmrRelevance);
+        Assert.Equal(expected: 15, actual: ongoing.ScoreBreakdown.AdjustedPreMmrRelevance);
+        Assert.InRange(actual: completed.DebugScore, low: 0.666f, high: 0.667f);
+        Assert.Equal(expected: 1, actual: ongoing.DebugScore);
     }
 
     [Fact]
     public void Search_RecencyBoostOnlyScalesMmrRelevance()
     {
         var tag = new Tag("a");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0.9f,
             SaturationQuota: 1,
@@ -1089,9 +1225,12 @@ public sealed class ExperienceSearchTests
                 options.RecencyBoost = 0.5f;
             });
 
-        var result = builder.Build().Run([
-            Experience("older", ExperienceType.Job, 2019, Item("older", (tag, 10))),
-            Experience("newer", ExperienceType.Job, 2024, Item("newer", (tag, 10))),
+        var olderItem = TaggedItem("older", tag, 10);
+        var newerItem = TaggedItem("newer", tag, 10);
+        var result = builder.Build()
+            .Run([
+            Experience("older", ExperienceType.Job, 2019, olderItem),
+            Experience("newer", ExperienceType.Job, 2024, newerItem),
         ], NoOpProgressReporter.Instance);
 
         var newer = Assert.Single(
@@ -1100,13 +1239,15 @@ public sealed class ExperienceSearchTests
         var older = Assert.Single(
             result.Diagnostics.Items,
             x => x.Event.Title.Value == "older");
-        Assert.Equal(15, newer.ScoreBreakdown.AdjustedPreMmrRelevance);
-        Assert.Equal(10, older.ScoreBreakdown.AdjustedPreMmrRelevance);
-        Assert.Equal(10, Assert.Single(newer.Matches.RequirementCoverage).Value);
-        Assert.Equal(10, Assert.Single(older.Matches.RequirementCoverage).Value);
-        Assert.Equal(1, older.ScoreBreakdown.MaximumCosineSimilarity);
-        Assert.Equal(1, older.ScoreBreakdown.Saturation);
-        Assert.Equal(0.3f, older.DebugScore, tolerance: 0.0001f);
+        Assert.Equal(expected: 15, actual: newer.ScoreBreakdown.AdjustedPreMmrRelevance);
+        Assert.Equal(expected: 10, actual: older.ScoreBreakdown.AdjustedPreMmrRelevance);
+        var newerCoverage = Assert.Single(newer.Matches.RequirementCoverage);
+        var olderCoverage = Assert.Single(older.Matches.RequirementCoverage);
+        Assert.Equal(expected: 10, actual: newerCoverage.Value);
+        Assert.Equal(expected: 10, actual: olderCoverage.Value);
+        Assert.Equal(expected: 1, actual: older.ScoreBreakdown.MaximumCosineSimilarity);
+        Assert.Equal(expected: 1, actual: older.ScoreBreakdown.Saturation);
+        Assert.Equal(expected: 0.3f, actual: older.DebugScore, tolerance: 0.0001f);
     }
 
     [Theory]
@@ -1119,7 +1260,7 @@ public sealed class ExperienceSearchTests
         var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ScoreBoost(value));
 
-        Assert.Equal("value", exception.ParamName);
+        Assert.Equal(expected: "value", actual: exception.ParamName);
     }
 
     [Fact]
@@ -1128,7 +1269,7 @@ public sealed class ExperienceSearchTests
         var matching = new Tag("matching");
         var unrelated = new Tag("unrelated");
         var builder = NewBuilder(WeightedTags.Create([
-            (matching, 1),
+            new ConfiguredTagWeight(matching, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -1142,25 +1283,32 @@ public sealed class ExperienceSearchTests
         builder.Configure(
             ProjectKey,
             e => e.Type == ExperienceType.Project,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
+        var unmatchedWorkItem = TaggedItem("unmatched", unrelated, 10);
         var newestUnmatchedJob = ExperienceWithMetadata(
             "newest unmatched job",
             ExperienceType.Job,
             2025,
-            Item("unmatched", (unrelated, 10)));
+            unmatchedWorkItem);
+        var matchedWorkItem = TaggedItem("matched", matching, 10);
         var olderMatchedJob = ExperienceWithMetadata(
             "older matched job",
             ExperienceType.Job,
             2024,
-            Item("matched", (matching, 10)));
+            matchedWorkItem);
+        var unmatchedProjectItem = TaggedItem("project", unrelated, 10);
         var unmatchedProject = ExperienceWithMetadata(
             "unmatched project",
             ExperienceType.Project,
             2026,
-            Item("project", (unrelated, 10)));
+            unmatchedProjectItem);
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             olderMatchedJob,
             unmatchedProject,
             newestUnmatchedJob,
@@ -1168,21 +1316,22 @@ public sealed class ExperienceSearchTests
 
         var work = result.Get(WorkKey);
         Assert.Equal(
-            new[] { "newest unmatched job", "older matched job" },
-            work.Select(static item => item.Title.Value));
+            expected: new[] { "newest unmatched job", "older matched job" },
+            actual: work.Select(static item => item.Title.Value));
         Assert.Empty(work[0].SubItems);
         Assert.Null(work[0].Text);
         Assert.Empty(work[0].Urls);
-        Assert.Equal(new[] { "matched" }, Texts([work[1]]));
+        var secondWorkTexts = Texts([work[1]]);
+        Assert.Equal(expected: new[] { "matched" }, actual: secondWorkTexts);
         Assert.NotNull(work[1].Text);
         Assert.Equal(
-            new[] { "https://example.test/experience" },
-            work[1].Urls.Select(static url => url.Value));
+            expected: new[] { "https://example.test/experience" },
+            actual: work[1].Urls.Select(static url => url.Value));
         Assert.Empty(result.Get(ProjectKey));
 
         var workBudget = Assert.Single(result.Diagnostics.Budgets.Where(x => x.Section == WorkKey));
-        Assert.Equal(1, workBudget.ActualCount);
-        Assert.Equal(0, workBudget.RemainingMaximumBudget);
+        Assert.Equal(expected: 1, actual: workBudget.ActualCount);
+        Assert.Equal(expected: 0, actual: workBudget.RemainingMaximumBudget);
         Assert.Single(result.Diagnostics.Items);
     }
 
@@ -1190,7 +1339,7 @@ public sealed class ExperienceSearchTests
     public void Search_IncludeEmptyListsStillEmitsHeadingsAtZeroItemBudget()
     {
         var tag = new Tag("matching");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
@@ -1200,15 +1349,17 @@ public sealed class ExperienceSearchTests
                 opts.IncludeEmptyLists = true;
             });
 
-        var result = builder.Build().Run([
-            Experience("work", ExperienceType.Job, 2025, Item("point", (tag, 10))),
+        var pointItem = TaggedItem("point", tag, 10);
+        var result = builder.Build()
+            .Run([
+            Experience("work", ExperienceType.Job, 2025, pointItem),
         ], NoOpProgressReporter.Instance);
 
         var work = Assert.Single(result.Get(WorkKey));
         Assert.Empty(work.SubItems);
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(0, budget.ActualCount);
-        Assert.Equal(0, budget.RemainingMaximumBudget);
+        Assert.Equal(expected: 0, actual: budget.ActualCount);
+        Assert.Equal(expected: 0, actual: budget.RemainingMaximumBudget);
     }
 
     [Fact]
@@ -1216,7 +1367,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             ProjectKey,
@@ -1227,12 +1378,14 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 0;
             });
 
-        var result = builder.Build().Run([
+        var workItemA = TaggedItem("work-a", tag, 10);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("work-a", (tag, 10))),
+                workItemA),
         ], NoOpProgressReporter.Instance);
 
         Assert.Empty(result.Get(ProjectKey));
@@ -1243,28 +1396,31 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             ProjectKey,
             e => e.Type == ExperienceType.Project,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
         var result = builder.Build().Run([], NoOpProgressReporter.Instance);
 
-        Assert.Throws<KeyNotFoundException>(() => result.Get(new("Missing")));
+        Assert.Throws<UnknownExperienceSearchKeyException>(() => result.Get(new("Missing")));
     }
 
     [Fact]
     public void Search_DuplicateKeyThrows()
     {
         var builder = NewBuilder(WeightedTags.Create([
-            (new Tag("a"), 1),
+            new ConfiguredTagWeight(new Tag("a"), 1),
         ]));
         builder.Configure(WorkKey, _ => true);
         builder.Configure(WorkKey, _ => false);
 
-        Assert.Throws<InvalidOperationException>(() => builder.Build());
+        Assert.Throws<DuplicateExperienceSearchKeyException>(() => builder.Build());
     }
 
     [Fact]
@@ -1272,28 +1428,35 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             _ => true,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
         builder.Configure(
             ProjectKey,
             _ => true,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
         var search = builder.Build();
-        var exception = Assert.Throws<InvalidOperationException>(() => search.Run([
+        var ambiguousItem = TaggedItem("work-a", tag, 10);
+        var exception = Assert.Throws<MultipleSearchPredicateMatchException>(() => search.Run([
             Experience(
                 "ambiguous",
                 ExperienceType.Job,
                 2025,
-                Item("work-a", (tag, 10))),
+                ambiguousItem),
         ], NoOpProgressReporter.Instance));
 
-        Assert.Contains(WorkKey.Value, exception.Message);
-        Assert.Contains(ProjectKey.Value, exception.Message);
+        Assert.Contains(expectedSubstring: WorkKey.Value, actualString: exception.Message);
+        Assert.Contains(expectedSubstring: ProjectKey.Value, actualString: exception.Message);
     }
 
     [Fact]
@@ -1301,9 +1464,9 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var dependency = Item("dependency");
-        var dependent = ItemDependingOn("dependent", [dependency], (tag, 10));
+        var dependent = TaggedItemDependingOn("dependent", [dependency], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -1314,7 +1477,8 @@ public sealed class ExperienceSearchTests
                 opts.RecencyBoost = 0.5f;
             });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1323,31 +1487,36 @@ public sealed class ExperienceSearchTests
                 dependency),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "dependency", "dependent" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "dependency", "dependent" }, actual: workTexts);
         Assert.Equal(
-            new[]
+            expected: new[]
             {
                 SelectionItemReason.Dependency,
                 SelectionItemReason.Direct,
             },
-            result.Diagnostics.Items.Select(x => x.Reason).ToArray());
+            actual: result.Diagnostics.Items.Select(x => x.Reason).ToArray());
     }
 
     [Fact]
     public void Search_DependencyAppearsBeforeDependent()
     {
         var tag = new Tag("a");
-        var dependency = Item("dependency", (tag, 1));
-        var dependent = ItemDependingOn("dependent", [dependency], (tag, 10));
+        var dependency = TaggedItem("dependency", tag, 1);
+        var dependent = TaggedItemDependingOn("dependent", [dependency], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1356,7 +1525,8 @@ public sealed class ExperienceSearchTests
                 dependency),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "dependency", "dependent" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "dependency", "dependent" }, actual: workTexts);
     }
 
     [Fact]
@@ -1364,16 +1534,20 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var dependency = Item("dependency");
-        var dependent = ItemDependingOn("dependent", [dependency], (tag, 10));
+        var dependent = TaggedItemDependingOn("dependent", [dependency], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1383,10 +1557,10 @@ public sealed class ExperienceSearchTests
         ], NoOpProgressReporter.Instance);
 
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(0, budget.RequestedMinimum);
-        Assert.Equal(1, budget.RequestedMaximum);
-        Assert.Equal(2, budget.ActualCount);
-        Assert.Equal(-1, budget.RemainingMaximumBudget);
+        Assert.Equal(expected: 0, actual: budget.RequestedMinimum);
+        Assert.Equal(expected: 1, actual: budget.RequestedMaximum);
+        Assert.Equal(expected: 2, actual: budget.ActualCount);
+        Assert.Equal(expected: -1, actual: budget.RemainingMaximumBudget);
     }
 
     [Fact]
@@ -1394,32 +1568,40 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("match");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var selectedItem = TaggedItem("selected", tag, 10);
+        var sameListConditional = RequiredItem("same-list conditional", ItemRequirement.IfAny);
+        var otherListConditional = RequiredItem("other-list conditional", ItemRequirement.IfAny);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "matched",
                 ExperienceType.Job,
                 2025,
-                Item("selected", (tag, 10)),
-                RequiredItem("same-list conditional", ItemRequirement.IfAny)),
+                selectedItem,
+                sameListConditional),
             Experience(
                 "unmatched",
                 ExperienceType.Job,
                 2024,
-                RequiredItem("other-list conditional", ItemRequirement.IfAny)),
+                otherListConditional),
         ], NoOpProgressReporter.Instance);
 
         var events = result.Get(WorkKey);
-        Assert.Equal("matched", Assert.Single(events).Title.Value);
+        var matchedEvent = Assert.Single(events);
+        Assert.Equal(expected: "matched", actual: matchedEvent.Title.Value);
         Assert.Equal(
-            new[] { "selected", "same-list conditional" },
-            Texts(events));
+            expected: new[] { "selected", "same-list conditional" },
+            actual: Texts(events));
     }
 
     [Fact]
@@ -1427,7 +1609,7 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("match");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -1438,15 +1620,18 @@ public sealed class ExperienceSearchTests
                 opts.IncludeEmptyLists = true;
             });
 
-        var result = builder.Build().Run([
+        var conditionalItem = RequiredItem("conditional", ItemRequirement.IfAny);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "heading only",
                 ExperienceType.Job,
                 2025,
-                RequiredItem("conditional", ItemRequirement.IfAny)),
+                conditionalItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Empty(Assert.Single(result.Get(WorkKey)).SubItems);
+        var singleEvent = Assert.Single(result.Get(WorkKey));
+        Assert.Empty(singleEvent.SubItems);
         Assert.Empty(result.Diagnostics.Items);
     }
 
@@ -1455,28 +1640,36 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("match");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var conditionalMatch = RequiredTaggedItem(
+            "conditional match",
+            ItemRequirement.IfAny,
+            tag,
+            10);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                RequiredItem(
-                    "conditional match",
-                    ItemRequirement.IfAny,
-                    (tag, 10))),
+                conditionalMatch),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "conditional match" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "conditional match" }, actual: workTexts);
+        var diagnosticItem = Assert.Single(result.Diagnostics.Items);
         Assert.Equal(
-            SelectionItemReason.Direct,
-            Assert.Single(result.Diagnostics.Items).Reason);
+            expected: SelectionItemReason.Direct,
+            actual: diagnosticItem.Reason);
     }
 
     [Fact]
@@ -1484,37 +1677,45 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("match");
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var matchedConditional = RequiredTaggedItem(
+            "matched conditional",
+            ItemRequirement.IfAny,
+            tag,
+            10);
+        var unmatchedConditional = RequiredItem(
+            "unmatched conditional",
+            ItemRequirement.IfAny);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                RequiredItem(
-                    "matched conditional",
-                    ItemRequirement.IfAny,
-                    (tag, 10)),
-                RequiredItem(
-                    "unmatched conditional",
-                    ItemRequirement.IfAny)),
+                matchedConditional,
+                unmatchedConditional),
         ], NoOpProgressReporter.Instance);
 
+        var workTexts = SectionTexts(result, WorkKey);
         Assert.Equal(
-            new[] { "matched conditional", "unmatched conditional" },
-            Texts(result.Get(WorkKey)));
+            expected: new[] { "matched conditional", "unmatched conditional" },
+            actual: workTexts);
         Assert.Equal(
-            new[]
+            expected: new[]
             {
                 SelectionItemReason.Direct,
                 SelectionItemReason.RequiredIfAny,
             },
-            result.Diagnostics.Items.Select(trace => trace.Reason).ToArray());
+            actual: result.Diagnostics.Items.Select(trace => trace.Reason).ToArray());
     }
 
     [Fact]
@@ -1522,17 +1723,18 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("match");
         var dependency = Item("shared dependency");
-        var first = RequiredItemDependingOn(
+        var first = RequiredTaggedItemDependingOn(
             "first conditional",
             ItemRequirement.IfAny,
             [dependency],
-            (tag, 1));
+            tag,
+            1);
         var second = RequiredItemDependingOn(
             "second conditional",
             ItemRequirement.IfAny,
             [dependency]);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -1543,7 +1745,9 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 5;
             });
 
-        var result = builder.Build().Run([
+        var selectedItem = TaggedItem("selected", tag, 10);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1551,29 +1755,29 @@ public sealed class ExperienceSearchTests
                 dependency,
                 first,
                 second,
-                Item("selected", (tag, 10))),
+                selectedItem),
         ], NoOpProgressReporter.Instance);
 
-        var texts = Texts(result.Get(WorkKey));
-        Assert.Equal(4, texts.Length);
-        Assert.Equal(4, texts.Distinct(StringComparer.Ordinal).Count());
+        var texts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: 4, actual: texts.Length);
+        Assert.Equal(expected: 4, actual: texts.Distinct(StringComparer.Ordinal).Count());
         Assert.Contains("selected", texts);
         Assert.Contains("shared dependency", texts);
         Assert.Contains("first conditional", texts);
         Assert.Contains("second conditional", texts);
 
         var reasons = result.Diagnostics.Items.ToDictionary(
-            trace => trace.Item.Text.ToString()!,
-            trace => trace.Reason);
-        Assert.Equal(SelectionItemReason.Direct, reasons["selected"]);
-        Assert.Equal(SelectionItemReason.Dependency, reasons["shared dependency"]);
-        Assert.Equal(SelectionItemReason.RequiredIfAny, reasons["first conditional"]);
-        Assert.Equal(SelectionItemReason.RequiredIfAny, reasons["second conditional"]);
+            keySelector: trace => trace.Item.Text.ToString()!,
+            elementSelector: trace => trace.Reason);
+        Assert.Equal(expected: SelectionItemReason.Direct, actual: reasons["selected"]);
+        Assert.Equal(expected: SelectionItemReason.Dependency, actual: reasons["shared dependency"]);
+        Assert.Equal(expected: SelectionItemReason.RequiredIfAny, actual: reasons["first conditional"]);
+        Assert.Equal(expected: SelectionItemReason.RequiredIfAny, actual: reasons["second conditional"]);
 
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(1, budget.RequestedMaximum);
-        Assert.Equal(4, budget.ActualCount);
-        Assert.Equal(-3, budget.RemainingMaximumBudget);
+        Assert.Equal(expected: 1, actual: budget.RequestedMaximum);
+        Assert.Equal(expected: 4, actual: budget.ActualCount);
+        Assert.Equal(expected: -3, actual: budget.RemainingMaximumBudget);
     }
 
     [Fact]
@@ -1581,37 +1785,44 @@ public sealed class ExperienceSearchTests
     {
         var queryTag = new Tag("query");
         var builder = NewBuilder(WeightedTags.Create([
-            (queryTag, 1),
+            new ConfiguredTagWeight(queryTag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var alwaysItem = RequiredItem("always", ItemRequirement.Always);
+        var conditionalItem = RequiredItem("conditional", ItemRequirement.IfAny);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                RequiredItem("always", ItemRequirement.Always),
-                RequiredItem("conditional", ItemRequirement.IfAny)),
+                alwaysItem,
+                conditionalItem),
         ], NoOpProgressReporter.Instance);
 
+        var workTexts = SectionTexts(result, WorkKey);
         Assert.Equal(
-            new[] { "always", "conditional" },
-            Texts(result.Get(WorkKey)));
+            expected: new[] { "always", "conditional" },
+            actual: workTexts);
         Assert.Equal(
-            new[]
+            expected: new[]
             {
                 SelectionItemReason.RequiredAlways,
                 SelectionItemReason.RequiredIfAny,
             },
-            result.Diagnostics.Items.Select(x => x.Reason).ToArray());
+            actual: result.Diagnostics.Items.Select(x => x.Reason).ToArray());
 
         var budget = Assert.Single(result.Diagnostics.Budgets);
-        Assert.Equal(1, budget.RequestedMaximum);
-        Assert.Equal(2, budget.ActualCount);
-        Assert.Equal(-1, budget.RemainingMaximumBudget);
+        Assert.Equal(expected: 1, actual: budget.RequestedMaximum);
+        Assert.Equal(expected: 2, actual: budget.ActualCount);
+        Assert.Equal(expected: -1, actual: budget.RemainingMaximumBudget);
     }
 
     [Fact]
@@ -1619,19 +1830,24 @@ public sealed class ExperienceSearchTests
     {
         var matchingTag = new Tag("matching");
         var builder = NewBuilder(WeightedTags.Create([
-            (matchingTag, 1),
+            new ConfiguredTagWeight(matchingTag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 0);
+            opts =>
+            {
+                opts.ItemBudget = 0;
+            });
 
-        var result = builder.Build().Run([
+        var alwaysItem = RequiredItem("always", ItemRequirement.Always);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "disabled",
                 ExperienceType.Job,
                 2025,
-                RequiredItem("always", ItemRequirement.Always)),
+                alwaysItem),
         ], NoOpProgressReporter.Instance);
 
         Assert.Empty(result.Get(WorkKey));
@@ -1643,23 +1859,30 @@ public sealed class ExperienceSearchTests
         var matchingTag = new Tag("matching");
         var thesisTag = new Tag("Thesis");
         var builder = NewBuilder(WeightedTags.Create([
-            (matchingTag, 1),
+            new ConfiguredTagWeight(matchingTag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var selectedItem = TaggedItem("selected", matchingTag, 10);
+        var thesisItem = TaggedItem("ordinary thesis tag", thesisTag, 10);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("selected", (matchingTag, 10)),
-                Item("ordinary thesis tag", (thesisTag, 10))),
+                selectedItem,
+                thesisItem),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "selected" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "selected" }, actual: workTexts);
     }
 
     [Fact]
@@ -1668,8 +1891,8 @@ public sealed class ExperienceSearchTests
         var repeatedTag = new Tag("repeated");
         var diverseTag = new Tag("diverse");
         var builder = NewBuilder(WeightedTags.Create([
-            (repeatedTag, 1),
-            (diverseTag, 1),
+            new ConfiguredTagWeight(repeatedTag, 1),
+            new ConfiguredTagWeight(diverseTag, 1),
         ]));
         builder.Mmr(new MmrOptions(
             RelevanceWeight: 0.9f,
@@ -1678,40 +1901,52 @@ public sealed class ExperienceSearchTests
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
-        var result = builder.Build().Run([
+        var alwaysItem = RequiredTaggedItem(
+            "always",
+            ItemRequirement.Always,
+            repeatedTag,
+            10);
+        var redundantItem = TaggedItem("redundant", repeatedTag, 9);
+        var diverseItem = TaggedItem("diverse", diverseTag, 5);
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                RequiredItem(
-                    "always",
-                    ItemRequirement.Always,
-                    (repeatedTag, 10)),
-                Item("redundant", (repeatedTag, 9)),
-                Item("diverse", (diverseTag, 5))),
+                alwaysItem,
+                redundantItem,
+                diverseItem),
         ], NoOpProgressReporter.Instance);
 
+        var workTexts = SectionTexts(result, WorkKey);
         Assert.Equal(
-            new[] { "always", "diverse" },
-            Texts(result.Get(WorkKey)));
+            expected: new[] { "always", "diverse" },
+            actual: workTexts);
     }
 
     [Fact]
     public void Search_DependencyCycleThrows()
     {
         var tag = new Tag("a");
-        var first = Item("first", (tag, 10));
-        var second = ItemDependingOn("second", [first], (tag, 9));
+        var first = TaggedItem("first", tag, 10);
+        var second = TaggedItemDependingOn("second", [first], tag, 9);
         SetDependencies(first, second);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
         var search = builder.Build();
 
@@ -1723,7 +1958,7 @@ public sealed class ExperienceSearchTests
                 first,
                 second),
         ], NoOpProgressReporter.Instance));
-        Assert.Contains("Cycle detected in DependsOn", exception.Message);
+        Assert.Contains(expectedSubstring: "Cycle detected in DependsOn", actualString: exception.Message);
     }
 
     [Fact]
@@ -1731,17 +1966,21 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var dependency = Item("dependency");
-        var first = ItemDependingOn("first", [dependency], (tag, 10));
-        var second = ItemDependingOn("second", [dependency], (tag, 9));
+        var first = TaggedItemDependingOn("first", [dependency], tag, 10);
+        var second = TaggedItemDependingOn("second", [dependency], tag, 9);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 3);
+            opts =>
+            {
+                opts.ItemBudget = 3;
+            });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1751,19 +1990,20 @@ public sealed class ExperienceSearchTests
                 dependency),
         ], NoOpProgressReporter.Instance);
 
+        var workTexts = SectionTexts(result, WorkKey);
         Assert.Equal(
-            new[] { "dependency", "first", "second" },
-            Texts(result.Get(WorkKey)));
+            expected: new[] { "dependency", "first", "second" },
+            actual: workTexts);
     }
 
     [Fact]
     public void Search_LowerBoundDoesNotRemoveRequiredDependencies()
     {
         var tag = new Tag("a");
-        var dependency = Item("dependency", (tag, 1));
-        var dependent = ItemDependingOn("dependent", [dependency], (tag, 10));
+        var dependency = TaggedItem("dependency", tag, 1);
+        var dependent = TaggedItemDependingOn("dependent", [dependency], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -1774,7 +2014,8 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 5;
             });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1783,7 +2024,8 @@ public sealed class ExperienceSearchTests
                 dependent),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "dependency", "dependent" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "dependency", "dependent" }, actual: workTexts);
     }
 
     [Fact]
@@ -1791,16 +2033,20 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("a");
         var predecessor = Item("predecessor");
-        var ordered = ItemAfter("ordered", [predecessor], (tag, 10));
+        var ordered = TaggedItemAfter("ordered", [predecessor], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1809,26 +2055,33 @@ public sealed class ExperienceSearchTests
                 predecessor),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "ordered" }, Texts(result.Get(WorkKey)));
-        Assert.Equal(SelectionItemReason.Direct, Assert.Single(result.Diagnostics.Items).Reason);
-        Assert.Equal(1, Assert.Single(result.Diagnostics.Budgets).ActualCount);
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "ordered" }, actual: workTexts);
+        var singleDiagnostic = Assert.Single(result.Diagnostics.Items);
+        Assert.Equal(expected: SelectionItemReason.Direct, actual: singleDiagnostic.Reason);
+        var singleBudget = Assert.Single(result.Diagnostics.Budgets);
+        Assert.Equal(expected: 1, actual: singleBudget.ActualCount);
     }
 
     [Fact]
     public void Search_AfterOrdersPredecessorWhenBothAreSelected()
     {
         var tag = new Tag("a");
-        var predecessor = Item("predecessor", (tag, 9));
-        var ordered = ItemAfter("ordered", [predecessor], (tag, 10));
+        var predecessor = TaggedItem("predecessor", tag, 9);
+        var ordered = TaggedItemAfter("ordered", [predecessor], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1837,28 +2090,33 @@ public sealed class ExperienceSearchTests
                 predecessor),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "predecessor", "ordered" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "predecessor", "ordered" }, actual: workTexts);
         Assert.All(
             result.Diagnostics.Items,
-            trace => Assert.Equal(SelectionItemReason.Direct, trace.Reason));
+            trace => Assert.Equal(expected: SelectionItemReason.Direct, actual: trace.Reason));
     }
 
     [Fact]
     public void Search_AfterSupportsTransitiveOrderingAmongSelectedItems()
     {
         var tag = new Tag("a");
-        var first = Item("first", (tag, 8));
-        var second = ItemAfter("second", [first], (tag, 9));
-        var third = ItemAfter("third", [second], (tag, 10));
+        var first = TaggedItem("first", tag, 8);
+        var second = TaggedItemAfter("second", [first], tag, 9);
+        var third = TaggedItemAfter("third", [second], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 3);
+            opts =>
+            {
+                opts.ItemBudget = 3;
+            });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1868,18 +2126,19 @@ public sealed class ExperienceSearchTests
                 first),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "first", "second", "third" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "first", "second", "third" }, actual: workTexts);
     }
 
     [Fact]
     public void Search_AfterIsTransitiveThroughUnselectedItems()
     {
         var tag = new Tag("a");
-        var third = Item("third", (tag, 8));
+        var third = TaggedItem("third", tag, 8);
         var second = ItemAfter("second", [third]);
-        var first = ItemAfter("first", [second], (tag, 10));
+        var first = TaggedItemAfter("first", [second], tag, 10);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
@@ -1890,7 +2149,8 @@ public sealed class ExperienceSearchTests
                 opts.ScoreLowerBound = 1;
             });
 
-        var result = builder.Build().Run([
+        var result = builder.Build()
+            .Run([
             Experience(
                 "work",
                 ExperienceType.Job,
@@ -1900,23 +2160,27 @@ public sealed class ExperienceSearchTests
                 third),
         ], NoOpProgressReporter.Instance);
 
-        Assert.Equal(new[] { "third", "first" }, Texts(result.Get(WorkKey)));
+        var workTexts = SectionTexts(result, WorkKey);
+        Assert.Equal(expected: new[] { "third", "first" }, actual: workTexts);
     }
 
     [Fact]
     public void Search_OrderOnlyCycleThrows()
     {
         var tag = new Tag("a");
-        var first = Item("first", (tag, 10));
-        var second = ItemAfter("second", [first], (tag, 9));
+        var first = TaggedItem("first", tag, 10);
+        var second = TaggedItemAfter("second", [first], tag, 9);
         SetAfter(first, second);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 2);
+            opts =>
+            {
+                opts.ItemBudget = 2;
+            });
 
         var search = builder.Build();
         var exception = Assert.Throws<InvalidOperationException>(() => search.Run([
@@ -1928,23 +2192,26 @@ public sealed class ExperienceSearchTests
                 second),
         ], NoOpProgressReporter.Instance));
 
-        Assert.Contains("Cycle detected in ordering relationships", exception.Message);
+        Assert.Contains(expectedSubstring: "Cycle detected in ordering relationships", actualString: exception.Message);
     }
 
     [Fact]
     public void Search_MixedDependencyAndOrderingCycleThrows()
     {
         var tag = new Tag("a");
-        var first = Item("first", (tag, 10));
+        var first = TaggedItem("first", tag, 10);
         var second = ItemAfter("second", [first]);
         SetDependencies(first, second);
         var builder = NewBuilder(WeightedTags.Create([
-            (tag, 1),
+            new ConfiguredTagWeight(tag, 1),
         ]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            opts => opts.ItemBudget = 1);
+            opts =>
+            {
+                opts.ItemBudget = 1;
+            });
 
         var search = builder.Build();
         var exception = Assert.Throws<InvalidOperationException>(() => search.Run([
@@ -1956,7 +2223,7 @@ public sealed class ExperienceSearchTests
                 second),
         ], NoOpProgressReporter.Instance));
 
-        Assert.Contains("Cycle detected in ordering relationships", exception.Message);
+        Assert.Contains(expectedSubstring: "Cycle detected in ordering relationships", actualString: exception.Message);
     }
 
     [Fact]
@@ -1964,21 +2231,26 @@ public sealed class ExperienceSearchTests
     {
         var tag = new Tag("match");
         var dependency = Item("dependency");
-        var candidate = ItemDependingOn(
+        var candidate = TaggedItemDependingOn(
             "candidate",
             [dependency],
-            (tag, 10));
+            tag,
+            10);
         var required = RequiredItem(
             "required",
             ItemRequirement.IfAny);
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             e => e.Type == ExperienceType.Job,
-            options => options.ItemBudget = 3);
+            options =>
+            {
+                options.ItemBudget = 3;
+            });
         var progress = new ProgressTestReporter();
 
-        var result = builder.Build().Run(
+        var result = builder.Build()
+            .Run(
             [
                 Experience(
                     "work",
@@ -1990,10 +2262,13 @@ public sealed class ExperienceSearchTests
             ],
             progress);
 
+        var orderedTexts = SectionTexts(result, WorkKey)
+            .Order()
+            .ToArray();
         Assert.Equal(
-            new[] { "candidate", "dependency", "required" },
-            Texts(result.Get(WorkKey)).Order().ToArray());
-        Assert.Equal(new ProgressReport(7, 7, "Matching experiences"), progress.Last);
+            expected: new[] { "candidate", "dependency", "required" },
+            actual: orderedTexts);
+        Assert.Equal(expected: new ProgressReport(CompletedWorkUnits: 7, TotalWorkUnits: 7, "Matching experiences"), actual: progress.Last);
         Assert.Contains(
             progress.Reports,
             static report => report.Detail?.Contains(
@@ -2016,7 +2291,7 @@ public sealed class ExperienceSearchTests
     public void Search_NoCandidatesAndRejectedCandidates_StillCompleteRealWork()
     {
         var tag = new Tag("match");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             _ => true,
@@ -2027,18 +2302,20 @@ public sealed class ExperienceSearchTests
             });
         var rejectedProgress = new ProgressTestReporter();
 
-        _ = builder.Build().Run(
+        var belowThresholdItem = TaggedItem("below threshold", tag, 10);
+        _ = builder.Build()
+            .Run(
             [
                 Experience(
                     "work",
                     ExperienceType.Job,
                     2025,
-                    Item("below threshold", (tag, 10))),
+                    belowThresholdItem),
             ],
             rejectedProgress);
 
-        Assert.Equal(3, rejectedProgress.Last.CompletedWorkUnits);
-        Assert.Equal(3, rejectedProgress.Last.TotalWorkUnits);
+        Assert.Equal(expected: 3, actual: rejectedProgress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 3, actual: rejectedProgress.Last.TotalWorkUnits);
         Assert.Contains(
             rejectedProgress.Reports,
             static report => report.Detail?.Contains(
@@ -2047,27 +2324,32 @@ public sealed class ExperienceSearchTests
 
         var emptyProgress = new ProgressTestReporter();
         _ = builder.Build().Run([], emptyProgress);
-        Assert.Equal(new ProgressReport(1, 1, "Matching experiences"), emptyProgress.Last);
+        Assert.Equal(expected: new ProgressReport(CompletedWorkUnits: 1, TotalWorkUnits: 1, "Matching experiences"), actual: emptyProgress.Last);
     }
 
     [Fact]
     public void Search_RealAndNoOpProgressProduceIdenticalResults()
     {
         var tag = new Tag("match");
-        var builder = NewBuilder(WeightedTags.Create([(tag, 1)]));
+        var builder = NewBuilder(WeightedTags.Create([new ConfiguredTagWeight(tag, 1)]));
         builder.Configure(
             WorkKey,
             _ => true,
-            options => options.ItemBudget = 1);
+            options =>
+            {
+                options.ItemBudget = 1;
+            });
         var search = builder.Build();
+        var firstItem = TaggedItem("first", tag, 10);
+        var secondItem = TaggedItem("second", tag, 9);
         var experiences = new[]
         {
             Experience(
                 "work",
                 ExperienceType.Job,
                 2025,
-                Item("first", (tag, 10)),
-                Item("second", (tag, 9))),
+                firstItem,
+                secondItem),
         };
 
         var withProgress = search.Run(
@@ -2077,22 +2359,31 @@ public sealed class ExperienceSearchTests
             experiences,
             NoOpProgressReporter.Instance);
 
+        var noOpTexts = SectionTexts(withNoOp, WorkKey);
+        var progressTexts = SectionTexts(withProgress, WorkKey);
         Assert.Equal(
-            Texts(withNoOp.Get(WorkKey)),
-            Texts(withProgress.Get(WorkKey)));
+            expected: noOpTexts,
+            actual: progressTexts);
         Assert.Equal(
-            withNoOp.Diagnostics.Items.Select(static item => item.DebugScore),
-            withProgress.Diagnostics.Items.Select(static item => item.DebugScore));
+            expected: withNoOp.Diagnostics.Items.Select(static item => item.DebugScore),
+            actual: withProgress.Diagnostics.Items.Select(static item => item.DebugScore));
         Assert.Equal(
-            withNoOp.Diagnostics.Items.Select(static item => item.Reason),
-            withProgress.Diagnostics.Items.Select(static item => item.Reason));
+            expected: withNoOp.Diagnostics.Items.Select(static item => item.Reason),
+            actual: withProgress.Diagnostics.Items.Select(static item => item.Reason));
     }
+
+    private readonly record struct ExpectedDebugTagScore(string Tag, float Score);
 
     private static SearchBuilder NewBuilder(WeightedTags tags)
     {
         var builder = new SearchBuilder();
         builder.Tags(tags);
         return builder;
+    }
+
+    private static string[] SectionTexts(SearchResult result, ExperienceKey key)
+    {
+        return Texts(result.Get(key));
     }
 
     private static string[] Texts(ImmutableArray<Event> events)
@@ -2119,20 +2410,28 @@ public sealed class ExperienceSearchTests
         return true;
     }
 
+    private static DateRange CompletedRange(int startYear, int endYear)
+    {
+        var startDate = new OptionalDateParts(Year: startYear);
+        var endDate = new OptionalDateParts(Year: endYear);
+        return DateRange.Completed(start: startDate, end: endDate);
+    }
+
     private static ExperienceList Experience(
         string title,
         ExperienceType type,
         int year,
         params ExperienceListItem[] items)
     {
-        return Experience(
+        var dateRange = CompletedRange(startYear: year, endYear: year + 1);
+        return ExperienceInRange(
             title,
             type,
-            DateRange.Completed(new(Year: year), new(Year: year + 1)),
+            dateRange,
             items);
     }
 
-    private static ExperienceList Experience(
+    private static ExperienceList ExperienceInRange(
         string title,
         ExperienceType type,
         DateRange dateRange,
@@ -2158,70 +2457,125 @@ public sealed class ExperienceSearchTests
         {
             Title = title,
             Place = new("test"),
-            DateRange = DateRange.Completed(new(Year: year), new(Year: year + 1)),
-            Description = new PlainText { Text = "description" },
+            DateRange = CompletedRange(startYear: year, endYear: year + 1),
+            Description = new PlainText
+            {
+                Text = "description"
+            },
             Items = items.ToImmutableArray(),
             Type = type,
             Urls = ["https://example.test/experience"],
         };
     }
 
+    private static ExperienceListItem TaggedItem(
+        string text,
+        Tag tag,
+        int score)
+    {
+        var tagReference = new TagReference(tag, score);
+        return Item(text, tagReference);
+    }
+
     private static ExperienceListItem Item(
         string text,
-        params (Tag Tag, int Score)[] tags)
+        params TagReference[] tags)
     {
         return ItemDependingOn(text, [], tags);
+    }
+
+    private static ExperienceListItem TaggedItemDependingOn(
+        string text,
+        ExperienceListItem[] dependencies,
+        Tag tag,
+        int score)
+    {
+        var tagReference = new TagReference(tag, score);
+        return ItemDependingOn(text, dependencies, tagReference);
     }
 
     private static ExperienceListItem ItemDependingOn(
         string text,
         ExperienceListItem[] dependencies,
-        params (Tag Tag, int Score)[] tags)
+        params TagReference[] tags)
     {
         return new()
         {
-            Text = RichText.Create($"{new PlainText { Text = text }}"),
-            Tags = tags
-                .Select(x => new TagReference(x.Tag, x.Score))
-                .ToImmutableArray(),
+            Text = RichText.Create($"{new PlainText
+            {
+                Text = text
+            }}"),
+            Tags = tags.ToImmutableArray(),
             DependsOn = dependencies.ToImmutableArray(),
         };
+    }
+
+    private static ExperienceListItem RequiredTaggedItem(
+        string text,
+        ItemRequirement requirement,
+        Tag tag,
+        int score)
+    {
+        var tagReference = new TagReference(tag, score);
+        return RequiredItem(text, requirement, tagReference);
     }
 
     private static ExperienceListItem RequiredItem(
         string text,
         ItemRequirement requirement,
-        params (Tag Tag, int Score)[] tags)
+        params TagReference[] tags)
     {
         return RequiredItemDependingOn(text, requirement, [], tags);
+    }
+
+    private static ExperienceListItem RequiredTaggedItemDependingOn(
+        string text,
+        ItemRequirement requirement,
+        ExperienceListItem[] dependencies,
+        Tag tag,
+        int score)
+    {
+        var tagReference = new TagReference(tag, score);
+        return RequiredItemDependingOn(text, requirement, dependencies, tagReference);
     }
 
     private static ExperienceListItem RequiredItemDependingOn(
         string text,
         ItemRequirement requirement,
         ExperienceListItem[] dependencies,
-        params (Tag Tag, int Score)[] tags)
+        params TagReference[] tags)
     {
         return new()
         {
-            Text = RichText.Create($"{new PlainText { Text = text }}"),
-            Tags = tags
-                .Select(x => new TagReference(x.Tag, x.Score))
-                .ToImmutableArray(),
+            Text = RichText.Create($"{new PlainText
+            {
+                Text = text
+            }}"),
+            Tags = tags.ToImmutableArray(),
             DependsOn = dependencies.ToImmutableArray(),
             Required = requirement,
         };
     }
 
+    private static ExperienceListItem TaggedItemAfter(
+        string text,
+        ExperienceListItem[] predecessors,
+        Tag tag,
+        int score)
+    {
+        var tagReference = new TagReference(tag, score);
+        return ItemAfter(text, predecessors, tagReference);
+    }
+
     private static ExperienceListItem ItemAfter(
         string text,
         ExperienceListItem[] predecessors,
-        params (Tag Tag, int Score)[] tags)
+        params TagReference[] tags)
     {
         var item = Item(text, tags);
         typeof(ExperienceListItem)
             .GetProperty(nameof(ExperienceListItem.Order))!
-            .SetValue(item, new ItemOrder
+            .SetValue(obj: item, value: new ItemOrder
             {
                 After = predecessors.ToImmutableArray(),
             });
@@ -2234,7 +2588,7 @@ public sealed class ExperienceSearchTests
     {
         typeof(ExperienceListItem)
             .GetProperty(nameof(ExperienceListItem.DependsOn))!
-            .SetValue(item, dependencies.ToImmutableArray());
+            .SetValue(obj: item, value: dependencies.ToImmutableArray());
     }
 
     private static void SetAfter(
@@ -2243,7 +2597,7 @@ public sealed class ExperienceSearchTests
     {
         typeof(ExperienceListItem)
             .GetProperty(nameof(ExperienceListItem.Order))!
-            .SetValue(item, new ItemOrder
+            .SetValue(obj: item, value: new ItemOrder
             {
                 After = predecessors.ToImmutableArray(),
             });

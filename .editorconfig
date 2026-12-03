@@ -161,6 +161,10 @@ resharper_csharp_braces_for_lock = required
 resharper_csharp_braces_for_fixed = required
 
 [*.cs]
+# Anton.CodingRules packaged upstream formatting rules (required for dotnet format)
+dotnet_diagnostic.RCS0042.severity = warning
+dotnet_diagnostic.RCS1016.severity = warning
+
 # Disposable member none cleaned up
 dotnet_diagnostic.CA1001.severity = error
 dotnet_diagnostic.CA1816.severity = error

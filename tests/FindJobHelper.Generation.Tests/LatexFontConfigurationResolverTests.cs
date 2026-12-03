@@ -5,60 +5,97 @@ namespace FindJobHelper.Generation.Tests;
 
 public sealed class LatexFontConfigurationResolverTests
 {
-    public static IEnumerable<object?[]> PrecedenceCases =>
-    [
-        [
-            new Case(
-                Flags: Values(
-                    mainFamily: "Flag Serif",
-                    sansFamily: "Flag Sans",
-                    monoFamily: "Flag Mono",
-                    mainScale: "1.1",
-                    sansScale: "1.2",
-                    monoScale: "0.8"),
-                Environments: Values(
-                    mainFamily: "Env Serif",
-                    sansFamily: "Env Sans",
-                    monoFamily: "Env Mono",
-                    mainScale: "invalid",
-                    sansScale: "invalid",
-                    monoScale: "invalid"),
-                ExpectedOptions: Options(
-                    mainFamily: "Flag Serif",
-                    sansFamily: "Flag Sans",
-                    monoFamily: "Flag Mono",
-                    mainScale: 1.1,
-                    sansScale: 1.2,
-                    monoScale: 0.8),
-                ExpectedManuallySpecified: new(main: true, sans: true, monospace: true)),
-        ],
-        [
-            new Case(
-                Flags: Values(),
-                Environments: Values(
-                    mainFamily: "Env Serif",
-                    sansFamily: "Env Sans",
-                    monoFamily: "Env Mono",
-                    mainScale: "0.9",
-                    sansScale: "1.05",
-                    monoScale: "0.75"),
-                ExpectedOptions: Options(
-                    mainFamily: "Env Serif",
-                    sansFamily: "Env Sans",
-                    monoFamily: "Env Mono",
-                    mainScale: 0.9,
-                    sansScale: 1.05,
-                    monoScale: 0.75),
-                ExpectedManuallySpecified: new(main: true, sans: true, monospace: true)),
-        ],
-        [
-            new Case(
-                Flags: Values(),
-                Environments: Values(),
-                ExpectedOptions: LatexFontOptions.Default,
-                ExpectedManuallySpecified: new(main: false, sans: false, monospace: false)),
-        ],
-    ];
+    public static IEnumerable<object?[]> PrecedenceCases
+    {
+        get
+        {
+            var flagCase = CreateFlagPrecedenceCase();
+            var environmentCase = CreateEnvironmentPrecedenceCase();
+            var defaultCase = CreateDefaultPrecedenceCase();
+            return [
+                [flagCase],
+                [environmentCase],
+                [defaultCase],
+            ];
+        }
+    }
+
+    private static Case CreateFlagPrecedenceCase()
+    {
+        var flags = Values(
+            mainFamily: "Flag Serif",
+            sansFamily: "Flag Sans",
+            monoFamily: "Flag Mono",
+            mainScale: "1.1",
+            sansScale: "1.2",
+            monoScale: "0.8");
+        var environments = Values(
+            mainFamily: "Env Serif",
+            sansFamily: "Env Sans",
+            monoFamily: "Env Mono",
+            mainScale: "invalid",
+            sansScale: "invalid",
+            monoScale: "invalid");
+        var expectedOptions = Options(
+            mainFamily: "Flag Serif",
+            sansFamily: "Flag Sans",
+            monoFamily: "Flag Mono",
+            mainScale: 1.1,
+            sansScale: 1.2,
+            monoScale: 0.8);
+        LatexFontRoleArray<bool> expectedManuallySpecified = new(
+            main: true,
+            sans: true,
+            monospace: true);
+        return new(
+            Flags: flags,
+            Environments: environments,
+            ExpectedOptions: expectedOptions,
+            ExpectedManuallySpecified: expectedManuallySpecified);
+    }
+
+    private static Case CreateEnvironmentPrecedenceCase()
+    {
+        var flags = Values();
+        var environments = Values(
+            mainFamily: "Env Serif",
+            sansFamily: "Env Sans",
+            monoFamily: "Env Mono",
+            mainScale: "0.9",
+            sansScale: "1.05",
+            monoScale: "0.75");
+        var expectedOptions = Options(
+            mainFamily: "Env Serif",
+            sansFamily: "Env Sans",
+            monoFamily: "Env Mono",
+            mainScale: 0.9,
+            sansScale: 1.05,
+            monoScale: 0.75);
+        LatexFontRoleArray<bool> expectedManuallySpecified = new(
+            main: true,
+            sans: true,
+            monospace: true);
+        return new(
+            Flags: flags,
+            Environments: environments,
+            ExpectedOptions: expectedOptions,
+            ExpectedManuallySpecified: expectedManuallySpecified);
+    }
+
+    private static Case CreateDefaultPrecedenceCase()
+    {
+        var flags = Values();
+        var environments = Values();
+        LatexFontRoleArray<bool> expectedManuallySpecified = new(
+            main: false,
+            sans: false,
+            monospace: false);
+        return new(
+            Flags: flags,
+            Environments: environments,
+            ExpectedOptions: LatexFontOptions.Default,
+            ExpectedManuallySpecified: expectedManuallySpecified);
+    }
 
     [Theory]
     [MemberData(nameof(PrecedenceCases))]
@@ -69,8 +106,8 @@ public sealed class LatexFontConfigurationResolverTests
             flags: testCase.Flags,
             environments: testCase.Environments);
 
-        Assert.Equal(testCase.ExpectedOptions, result.Options);
-        Assert.Equal(testCase.ExpectedManuallySpecified, result.ManuallySpecified);
+        Assert.Equal(expected: testCase.ExpectedOptions, actual: result.Options);
+        Assert.Equal(expected: testCase.ExpectedManuallySpecified, actual: result.ManuallySpecified);
     }
 
     [Theory]
@@ -91,7 +128,7 @@ public sealed class LatexFontConfigurationResolverTests
                 flags: flags,
                 environments: Values()));
 
-        Assert.StartsWith("--main-font-size", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(expectedStartString: "--main-font-size", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -104,7 +141,7 @@ public sealed class LatexFontConfigurationResolverTests
                 flags: Values(),
                 environments: environments));
 
-        Assert.StartsWith("CV_SANS_FONT_SIZE", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(expectedStartString: "CV_SANS_FONT_SIZE", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -118,15 +155,15 @@ public sealed class LatexFontConfigurationResolverTests
                 flags: flags,
                 environments: environments));
 
-        Assert.StartsWith("--main-font", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(expectedStartString: "--main-font", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ScaleSettings_ExposeMatchingEnvironmentVariableNames()
     {
-        Assert.Equal("CV_MAIN_FONT_SIZE", LatexFontConfigurationResolver.ScaleSettings.Main.EnvironmentVariable);
-        Assert.Equal("CV_SANS_FONT_SIZE", LatexFontConfigurationResolver.ScaleSettings.Sans.EnvironmentVariable);
-        Assert.Equal("CV_MONO_FONT_SIZE", LatexFontConfigurationResolver.ScaleSettings.Monospace.EnvironmentVariable);
+        Assert.Equal(expected: "CV_MAIN_FONT_SIZE", actual: LatexFontConfigurationResolver.ScaleSettings.Main.EnvironmentVariable);
+        Assert.Equal(expected: "CV_SANS_FONT_SIZE", actual: LatexFontConfigurationResolver.ScaleSettings.Sans.EnvironmentVariable);
+        Assert.Equal(expected: "CV_MONO_FONT_SIZE", actual: LatexFontConfigurationResolver.ScaleSettings.Monospace.EnvironmentVariable);
     }
 
     private static LatexFontConfigurationValues Values(
@@ -156,14 +193,20 @@ public sealed class LatexFontConfigurationResolverTests
         double? sansScale,
         double? monoScale)
     {
+        LatexFontFamilyName resolvedMainFamily = new(mainFamily);
+        LatexFontFamilyName resolvedSansFamily = new(sansFamily);
+        LatexFontFamilyName resolvedMonoFamily = new(monoFamily);
         var families = new LatexFontRoleArray<LatexFontFamilyName>(
-            main: new(mainFamily),
-            sans: new(sansFamily),
-            monospace: new(monoFamily));
+            main: resolvedMainFamily,
+            sans: resolvedSansFamily,
+            monospace: resolvedMonoFamily);
+        var resolvedMainScale = CreateScale(mainScale);
+        var resolvedSansScale = CreateScale(sansScale);
+        var resolvedMonoScale = CreateScale(monoScale);
         var scales = new LatexFontRoleArray<LatexFontScale?>(
-            main: CreateScale(mainScale),
-            sans: CreateScale(sansScale),
-            monospace: CreateScale(monoScale));
+            main: resolvedMainScale,
+            sans: resolvedSansScale,
+            monospace: resolvedMonoScale);
         return new(
             families: families,
             scales: scales);

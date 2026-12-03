@@ -35,8 +35,14 @@ internal sealed class LatexRenderProgressPlan
             return false;
         }
 
-        bullet = Bullets[markerId.Value - 1];
-        return bullet.MarkerId == markerId;
+        var candidate = Bullets[markerId.Value - 1];
+        if (candidate.MarkerId != markerId)
+        {
+            return false;
+        }
+
+        bullet = candidate;
+        return true;
     }
 }
 

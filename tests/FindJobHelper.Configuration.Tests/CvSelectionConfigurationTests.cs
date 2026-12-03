@@ -21,8 +21,8 @@ public sealed class CvSelectionConfigurationTests
         Assert.Null(unrestricted.ExactCount);
         Assert.True(exact.IsExact);
         Assert.False(exact.IsUnrestricted);
-        Assert.Equal(3, exact.ExactCount);
-        Assert.Equal("Exactly 3 pages", exact.ToString());
+        Assert.Equal(expected: 3, actual: exact.ExactCount);
+        Assert.Equal(expected: "Exactly 3 pages", actual: exact.ToString());
         Assert.Throws<ArgumentOutOfRangeException>(() => CvPageCount.Exact(0));
     }
 
@@ -50,30 +50,30 @@ public sealed class CvSelectionConfigurationTests
 
         var search = configuration.BuildSearch(tagsDatabase);
 
-        Assert.Equal(new[] { "E2E Skill" }, search.Skills.Select(x => x.Value));
-        Assert.Equal(new[] { "E2E JSON Configuration" }, search.Technologies.Select(x => x.Value));
+        Assert.Equal(expected: new[] { "E2E Skill" }, actual: search.Skills.Select(x => x.Value));
+        Assert.Equal(expected: new[] { "E2E JSON Configuration" }, actual: search.Technologies.Select(x => x.Value));
         Assert.Equal(
-            new[]
+            expected: new[]
             {
                 Section.WorkExperience,
                 Section.PersonalProjects,
                 Section.Education,
             },
-            search.SectionOrder);
-        Assert.Equal("Education", search.Sections.EducationKey.Value);
-        Assert.Equal("Work", search.Sections.WorkKey.Value);
-        Assert.Equal("PersonalProjects", search.Sections.PersonalProjectsKey.Value);
-        Assert.Equal(0, configuration.Selection.Education.MinItemBudget);
-        Assert.Equal(1, configuration.Selection.Education.ItemBudget);
-        Assert.Equal(0, configuration.Selection.Education.RecencyBoost);
-        Assert.Equal(0, configuration.Selection.WorkExperience.RecencyBoost);
-        Assert.Equal(0, configuration.Selection.PersonalProjects.RecencyBoost);
-        Assert.Equal(0f, configuration.Selection.Default.DirectMatchBoost);
-        Assert.Equal(0f, configuration.Selection.Education.DirectMatchBoost);
-        Assert.Equal(0f, configuration.Selection.WorkExperience.DirectMatchBoost);
-        Assert.Equal(0f, configuration.Selection.PersonalProjects.DirectMatchBoost);
-        Assert.Equal(CvPageCount.OnePage, configuration.PageCount);
-        Assert.Equal(CvPageCount.OnePage, search.PageCount);
+            actual: search.SectionOrder);
+        Assert.Equal(expected: "Education", actual: search.Sections.EducationKey.Value);
+        Assert.Equal(expected: "Work", actual: search.Sections.WorkKey.Value);
+        Assert.Equal(expected: "PersonalProjects", actual: search.Sections.PersonalProjectsKey.Value);
+        Assert.Equal(expected: 0, actual: configuration.Selection.Education.MinItemBudget);
+        Assert.Equal(expected: 1, actual: configuration.Selection.Education.ItemBudget);
+        Assert.Equal(expected: 0, actual: configuration.Selection.Education.RecencyBoost);
+        Assert.Equal(expected: 0, actual: configuration.Selection.WorkExperience.RecencyBoost);
+        Assert.Equal(expected: 0, actual: configuration.Selection.PersonalProjects.RecencyBoost);
+        Assert.Equal(expected: 0f, actual: configuration.Selection.Default.DirectMatchBoost);
+        Assert.Equal(expected: 0f, actual: configuration.Selection.Education.DirectMatchBoost);
+        Assert.Equal(expected: 0f, actual: configuration.Selection.WorkExperience.DirectMatchBoost);
+        Assert.Equal(expected: 0f, actual: configuration.Selection.PersonalProjects.DirectMatchBoost);
+        Assert.Equal(expected: CvPageCount.OnePage, actual: configuration.PageCount);
+        Assert.Equal(expected: CvPageCount.OnePage, actual: search.PageCount);
         Assert.Null(configuration.PageLayout);
         Assert.Null(search.PageLayout);
     }
@@ -84,24 +84,24 @@ public sealed class CvSelectionConfigurationTests
         var json = (await ReadFixtureTreeAsync())
             .Set("profession", "Platform Engineer")
             .SetJson(
-                "header.links.order",
-                """
+                path: "header.links.order",
+                json: """
                 ["portfolio", "YOUTUBE", "LinkedIn", "github"]
                 """)
             .ToJsonString();
 
         var configuration = await LoadAsync(json);
 
-        Assert.Equal("Platform Engineer", configuration.Profession);
+        Assert.Equal(expected: "Platform Engineer", actual: configuration.Profession);
         Assert.Equal(
-            new[]
+            expected: new[]
             {
                 HeaderLinkName.Portfolio,
                 HeaderLinkName.YouTube,
                 HeaderLinkName.LinkedIn,
                 HeaderLinkName.GitHub,
             },
-            configuration.HeaderLinkOrder);
+            actual: configuration.HeaderLinkOrder);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class CvSelectionConfigurationTests
             .Set("header.links.order", null)
             .ToJsonString();
         var emptyOrderJson = (await ReadFixtureTreeAsync())
-            .SetJson("header.links.order", "[]")
+            .SetJson(path: "header.links.order", json: "[]")
             .ToJsonString();
 
         var nullOrderConfiguration = await LoadAsync(nullOrderJson);
@@ -126,14 +126,14 @@ public sealed class CvSelectionConfigurationTests
     public async Task LoadAsync_RejectsDuplicateKnownHeaderLinksIgnoringCase()
     {
         var json = (await ReadFixtureTreeAsync())
-            .SetJson("header.links.order", """["GitHub", "github"]""")
+            .SetJson(path: "header.links.order", json: """["GitHub", "github"]""")
             .ToJsonString();
 
         var exception = await LoadInvalidAsync(json, buildSearch: false);
 
         Assert.Contains(
-            "Header link 'GitHub' is configured more than once",
-            exception.Message,
+            expectedSubstring: "Header link 'GitHub' is configured more than once",
+            actualString: exception.Message,
             StringComparison.Ordinal);
     }
 
@@ -141,13 +141,13 @@ public sealed class CvSelectionConfigurationTests
     public async Task LoadAsync_PreservesUnknownHeaderLinkNames()
     {
         var json = (await ReadFixtureTreeAsync())
-            .SetJson("header.links.order", """["Mastodon"]""")
+            .SetJson(path: "header.links.order", json: """["Mastodon"]""")
             .ToJsonString();
 
         var configuration = await LoadAsync(json);
 
         var name = Assert.Single(configuration.HeaderLinkOrder);
-        Assert.Equal(new HeaderLinkName("Mastodon"), name);
+        Assert.Equal(expected: new HeaderLinkName("Mastodon"), actual: name);
     }
 
     [Fact]
@@ -166,43 +166,43 @@ public sealed class CvSelectionConfigurationTests
         var search = configuration.BuildSearch(TagsDatabaseFactory.Create().TagsDatabase);
 
         var layout = Assert.IsType<CvPageLayout>(configuration.PageLayout);
-        Assert.Same(layout, search.PageLayout);
-        Assert.Equal(CvPageCount.Exact(4), configuration.PageCount);
-        Assert.Equal(CvPageCount.Exact(4), search.PageCount);
-        Assert.Equal(4, layout.PageCount);
+        Assert.Same(expected: layout, actual: search.PageLayout);
+        Assert.Equal(expected: CvPageCount.Exact(4), actual: configuration.PageCount);
+        Assert.Equal(expected: CvPageCount.Exact(4), actual: search.PageCount);
+        Assert.Equal(expected: 4, actual: layout.PageCount);
         Assert.Equal(
-            new[]
+            expected: new[]
             {
                 Section.Languages,
                 Section.Education,
                 Section.WorkExperience,
                 Section.PersonalProjects,
             },
-            layout.SectionOrder);
+            actual: layout.SectionOrder);
         Assert.True(layout.SectionOrder.SequenceEqual(configuration.SectionOrder));
         Assert.Collection(
             layout.Blocks,
             block =>
             {
-                Assert.Equal(1, block.FirstPage);
-                Assert.Equal(1, block.LastPage);
-                Assert.Equal(1, block.AllocatedPageCount);
+                Assert.Equal(expected: 1, actual: block.FirstPage);
+                Assert.Equal(expected: 1, actual: block.LastPage);
+                Assert.Equal(expected: 1, actual: block.AllocatedPageCount);
                 Assert.Equal(
-                    new[] { Section.Languages, Section.Education },
-                    block.Sections);
+                    expected: new[] { Section.Languages, Section.Education },
+                    actual: block.Sections);
             },
             block =>
             {
-                Assert.Equal(2, block.FirstPage);
-                Assert.Equal(3, block.LastPage);
-                Assert.Equal(2, block.AllocatedPageCount);
-                Assert.Equal(new[] { Section.WorkExperience }, block.Sections);
+                Assert.Equal(expected: 2, actual: block.FirstPage);
+                Assert.Equal(expected: 3, actual: block.LastPage);
+                Assert.Equal(expected: 2, actual: block.AllocatedPageCount);
+                Assert.Equal(expected: new[] { Section.WorkExperience }, actual: block.Sections);
             },
             block =>
             {
-                Assert.Equal(4, block.FirstPage);
-                Assert.Equal(4, block.LastPage);
-                Assert.Equal(new[] { Section.PersonalProjects }, block.Sections);
+                Assert.Equal(expected: 4, actual: block.FirstPage);
+                Assert.Equal(expected: 4, actual: block.LastPage);
+                Assert.Equal(expected: new[] { Section.PersonalProjects }, actual: block.Sections);
             });
     }
 
@@ -218,15 +218,16 @@ public sealed class CvSelectionConfigurationTests
         Assert.Empty(sectionOrder.ValidationErrors);
         Assert.True(sectionOrder.IsExplicit);
         Assert.Equal(
-            new[] { Section.Languages, Section.WorkExperience },
-            sectionOrder.Sections);
-        Assert.Equal(3, Assert.IsType<CvPageLayout>(sectionOrder.PageLayout).PageCount);
-        Assert.Equal(json, JsonSerializer.Serialize(sectionOrder));
+            expected: new[] { Section.Languages, Section.WorkExperience },
+            actual: sectionOrder.Sections);
+        var sectionOrderLayout = Assert.IsType<CvPageLayout>(sectionOrder.PageLayout);
+        Assert.Equal(expected: 3, actual: sectionOrderLayout.PageCount);
+        Assert.Equal(expected: json, actual: JsonSerializer.Serialize(sectionOrder));
+        var sectionOrderProperty = typeof(JsonCvSelectionConfiguration)
+            .GetProperty(nameof(JsonCvSelectionConfiguration.SectionOrder))!;
         Assert.Equal(
-            typeof(SectionOrderCollection),
-            typeof(JsonCvSelectionConfiguration)
-                .GetProperty(nameof(JsonCvSelectionConfiguration.SectionOrder))!
-                .PropertyType);
+            expected: typeof(SectionOrderCollection),
+            actual: sectionOrderProperty.PropertyType);
     }
 
     [Fact]
@@ -246,10 +247,11 @@ public sealed class CvSelectionConfigurationTests
         var configuration = await LoadAsync(document.ToJsonString());
         var search = configuration.BuildSearch(TagsDatabaseFactory.Create().TagsDatabase);
 
-        Assert.Equal(CvPageCount.Exact(4), configuration.PageCount);
-        Assert.Equal(CvPageCount.Exact(4), search.PageCount);
-        Assert.Equal(4, Assert.IsType<CvPageLayout>(configuration.PageLayout).PageCount);
-        Assert.Same(configuration.PageLayout, search.PageLayout);
+        Assert.Equal(expected: CvPageCount.Exact(4), actual: configuration.PageCount);
+        Assert.Equal(expected: CvPageCount.Exact(4), actual: search.PageCount);
+        var layout = Assert.IsType<CvPageLayout>(configuration.PageLayout);
+        Assert.Equal(expected: 4, actual: layout.PageCount);
+        Assert.Same(expected: configuration.PageLayout, actual: search.PageLayout);
     }
 
     [Theory]
@@ -269,10 +271,10 @@ public sealed class CvSelectionConfigurationTests
 
         var exception = await LoadInvalidAsync(document.ToJsonString(), buildSearch: false);
 
-        Assert.Contains($"'pageCount' is {pageCount}", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: $"'pageCount' is {pageCount}", actualString: exception.Message, StringComparison.Ordinal);
         Assert.Contains(
-            "object-form 'sectionOrder' defines 4 page(s)",
-            exception.Message,
+            expectedSubstring: "object-form 'sectionOrder' defines 4 page(s)",
+            actualString: exception.Message,
             StringComparison.Ordinal);
     }
 
@@ -285,17 +287,17 @@ public sealed class CvSelectionConfigurationTests
         var json = await WithSectionOrderAsync(
             """[{ "page": 1, "sections": ["WorkExperience"] }]""");
         var document = TestJsonTree.Parse(json)
-            .SetJson("pageCount", pageCount);
+            .SetJson(path: "pageCount", json: pageCount);
 
         var exception = await LoadInvalidAsync(document.ToJsonString(), buildSearch: false);
 
         Assert.Contains(
-            "'pageCount' must be a positive 32-bit integer",
-            exception.Message,
+            expectedSubstring: "'pageCount' must be a positive 32-bit integer",
+            actualString: exception.Message,
             StringComparison.Ordinal);
         Assert.DoesNotContain(
-            "object-form 'sectionOrder' defines",
-            exception.Message,
+            expectedSubstring: "object-form 'sectionOrder' defines",
+            actualString: exception.Message,
             StringComparison.Ordinal);
     }
 
@@ -309,8 +311,8 @@ public sealed class CvSelectionConfigurationTests
 
         var exception = await LoadInvalidAsync(document.ToJsonString(), buildSearch: false);
 
-        Assert.Contains("limitToOnePage", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("derived", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: "limitToOnePage", actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "derived", actualString: exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -359,8 +361,8 @@ public sealed class CvSelectionConfigurationTests
         var exception = await LoadInvalidAsync(json, buildSearch: false);
 
         Assert.Contains(
-            expectedMessage,
-            exception.Message,
+            expectedSubstring: expectedMessage,
+            actualString: exception.Message,
             StringComparison.OrdinalIgnoreCase);
     }
 
@@ -373,9 +375,9 @@ public sealed class CvSelectionConfigurationTests
 
         var configuration = await LoadAsync(json);
 
-        Assert.Equal(0.25f, configuration.Selection.WorkExperience.RecencyBoost);
-        Assert.Equal(0, configuration.Selection.Education.RecencyBoost);
-        Assert.Equal(0, configuration.Selection.PersonalProjects.RecencyBoost);
+        Assert.Equal(expected: 0.25f, actual: configuration.Selection.WorkExperience.RecencyBoost);
+        Assert.Equal(expected: 0, actual: configuration.Selection.Education.RecencyBoost);
+        Assert.Equal(expected: 0, actual: configuration.Selection.PersonalProjects.RecencyBoost);
     }
 
     [Fact]
@@ -389,10 +391,10 @@ public sealed class CvSelectionConfigurationTests
 
         var configuration = await LoadAsync(json);
 
-        Assert.Equal(0.25f, configuration.Selection.Default.DirectMatchBoost);
-        Assert.Equal(0f, configuration.Selection.Education.DirectMatchBoost);
-        Assert.Equal(0.5f, configuration.Selection.WorkExperience.DirectMatchBoost);
-        Assert.Equal(0, configuration.Selection.PersonalProjects.DirectMatchBoost);
+        Assert.Equal(expected: 0.25f, actual: configuration.Selection.Default.DirectMatchBoost);
+        Assert.Equal(expected: 0f, actual: configuration.Selection.Education.DirectMatchBoost);
+        Assert.Equal(expected: 0.5f, actual: configuration.Selection.WorkExperience.DirectMatchBoost);
+        Assert.Equal(expected: 0, actual: configuration.Selection.PersonalProjects.DirectMatchBoost);
     }
 
     [Fact]
@@ -406,11 +408,11 @@ public sealed class CvSelectionConfigurationTests
 
         configuration.Apply(options);
 
-        Assert.Equal(0f, configuration.DirectMatchBoost);
-        Assert.Equal(0.25f, options.DirectMatchBoost.Value);
+        Assert.Equal(expected: 0f, actual: configuration.DirectMatchBoost);
+        Assert.Equal(expected: 0.25f, actual: options.DirectMatchBoost.Value);
         Assert.Equal(
-            default,
-            new SearchPredicateOptions().DirectMatchBoost);
+            expected: default,
+            actual: new SearchPredicateOptions().DirectMatchBoost);
     }
 
     [Fact]
@@ -433,23 +435,25 @@ public sealed class CvSelectionConfigurationTests
         defaults.Apply(options);
         section.Apply(options);
 
-        Assert.Equal(2, options.MinItemBudget);
-        Assert.Equal(5, options.ItemBudget);
-        Assert.Equal(0.4f, options.ScoreLowerBound);
-        Assert.Equal(0.3f, options.RecencyBoost.Value);
-        Assert.Equal(0.2f, options.DirectMatchBoost.Value);
+        Assert.Equal(expected: 2, actual: options.MinItemBudget);
+        Assert.Equal(expected: 5, actual: options.ItemBudget);
+        Assert.Equal(expected: 0.4f, actual: options.ScoreLowerBound);
+        Assert.Equal(expected: 0.3f, actual: options.RecencyBoost.Value);
+        Assert.Equal(expected: 0.2f, actual: options.DirectMatchBoost.Value);
     }
 
     [Fact]
     public async Task LoadAsync_AllowsCommentsAndTrailingCommas()
     {
         var json = await ReadFixtureAsync();
-        json = json.Insert(json.IndexOf('{') + 1, "\n  // Job-specific CV settings");
-        json = json.Insert(json.LastIndexOf('}'), ",");
+        var openBraceEnd = json.IndexOf('{') + 1;
+        json = json.Insert(openBraceEnd, "\n  // Job-specific CV settings");
+        var closeBraceIndex = json.LastIndexOf('}');
+        json = json.Insert(closeBraceIndex, ",");
 
         var configuration = await LoadAsync(json);
 
-        Assert.Equal(CvPageCount.OnePage, configuration.PageCount);
+        Assert.Equal(expected: CvPageCount.OnePage, actual: configuration.PageCount);
     }
 
     [Fact]
@@ -472,7 +476,7 @@ public sealed class CvSelectionConfigurationTests
             .Select(static experience => experience.Title.Value)
             .ToArray();
         var work = result.Get(configured.Sections.WorkKey);
-        Assert.Equal(expectedTitles, work.Select(static experience => experience.Title.Value));
+        Assert.Equal(expected: expectedTitles, actual: work.Select(static experience => experience.Title.Value));
         Assert.Contains(work, static experience => experience.SubItems.IsEmpty);
     }
 
@@ -495,7 +499,7 @@ public sealed class CvSelectionConfigurationTests
         var work = result.Get(configured.Sections.WorkKey);
         var expectedHeadingCount = database.Experiences.Count(
             static experience => experience.Type == ExperienceType.Job);
-        Assert.Equal(expectedHeadingCount, work.Length);
+        Assert.Equal(expected: expectedHeadingCount, actual: work.Length);
         Assert.All(work, static experience => Assert.Empty(experience.SubItems));
     }
 
@@ -513,10 +517,12 @@ public sealed class CvSelectionConfigurationTests
         var disabledConfiguration = await LoadAsync(disabled);
         var tags = TagsDatabaseFactory.Create().TagsDatabase;
 
-        Assert.Equal(CvPageCount.OnePage, omittedConfiguration.PageCount);
-        Assert.Equal(CvPageCount.OnePage, omittedConfiguration.BuildSearch(tags).PageCount);
-        Assert.Equal(CvPageCount.Unrestricted, disabledConfiguration.PageCount);
-        Assert.Equal(CvPageCount.Unrestricted, disabledConfiguration.BuildSearch(tags).PageCount);
+        Assert.Equal(expected: CvPageCount.OnePage, actual: omittedConfiguration.PageCount);
+        var omittedSearch = omittedConfiguration.BuildSearch(tags);
+        Assert.Equal(expected: CvPageCount.OnePage, actual: omittedSearch.PageCount);
+        Assert.Equal(expected: CvPageCount.Unrestricted, actual: disabledConfiguration.PageCount);
+        var disabledSearch = disabledConfiguration.BuildSearch(tags);
+        Assert.Equal(expected: CvPageCount.Unrestricted, actual: disabledSearch.PageCount);
     }
 
     [Theory]
@@ -534,8 +540,8 @@ public sealed class CvSelectionConfigurationTests
         var configuration = await LoadAsync(json);
         var search = configuration.BuildSearch(TagsDatabaseFactory.Create().TagsDatabase);
 
-        Assert.Equal(CvPageCount.Exact(pageCount), configuration.PageCount);
-        Assert.Equal(CvPageCount.Exact(pageCount), search.PageCount);
+        Assert.Equal(expected: CvPageCount.Exact(pageCount), actual: configuration.PageCount);
+        Assert.Equal(expected: CvPageCount.Exact(pageCount), actual: search.PageCount);
     }
 
     [Theory]
@@ -550,12 +556,12 @@ public sealed class CvSelectionConfigurationTests
     {
         var json = (await ReadFixtureTreeAsync())
             .Remove("limitToOnePage")
-            .SetJson("pageCount", value)
+            .SetJson(path: "pageCount", json: value)
             .ToJsonString();
 
         var exception = await LoadInvalidAsync(json, buildSearch: false);
 
-        Assert.Contains("pageCount", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "pageCount", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -567,7 +573,7 @@ public sealed class CvSelectionConfigurationTests
 
         var exception = await LoadInvalidAsync(json, buildSearch: false);
 
-        Assert.Contains("cannot both be supplied", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "cannot both be supplied", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -579,7 +585,7 @@ public sealed class CvSelectionConfigurationTests
 
         var exception = await LoadInvalidAsync(withoutSkills, buildSearch: false);
 
-        Assert.Contains("skills", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: "skills", actualString: exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -591,7 +597,7 @@ public sealed class CvSelectionConfigurationTests
 
         var exception = await LoadInvalidAsync(json, buildSearch: false);
 
-        Assert.Contains("limitToOnePage", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "limitToOnePage", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -607,12 +613,12 @@ public sealed class CvSelectionConfigurationTests
         string expectedMessage)
     {
         var mutated = (await ReadFixtureTreeAsync())
-            .SetJson(path, value)
+            .SetJson(path: path, json: value)
             .ToJsonString();
 
         var exception = await LoadInvalidAsync(mutated, buildSearch: true);
 
-        Assert.Contains(expectedMessage, exception.Message);
+        Assert.Contains(expectedSubstring: expectedMessage, actualString: exception.Message);
     }
 
     [Theory]
@@ -666,8 +672,8 @@ public sealed class CvSelectionConfigurationTests
 
         var configuration = await LoadAsync(json);
 
-        Assert.Equal(1, configuration.Selection.Education.MinItemBudget);
-        Assert.Equal(2, configuration.Selection.Education.ItemBudget);
+        Assert.Equal(expected: 1, actual: configuration.Selection.Education.MinItemBudget);
+        Assert.Equal(expected: 2, actual: configuration.Selection.Education.ItemBudget);
     }
 
     [Fact]
@@ -681,10 +687,10 @@ public sealed class CvSelectionConfigurationTests
         var options = new SearchPredicateOptions();
         configuration.Selection.Education.Apply(options);
 
-        Assert.Equal(0, configuration.Selection.Education.MinItemBudget);
+        Assert.Equal(expected: 0, actual: configuration.Selection.Education.MinItemBudget);
         Assert.Null(configuration.Selection.Education.ItemBudget);
-        Assert.Equal(0, options.MinItemBudget);
-        Assert.Equal(int.MaxValue, options.ItemBudget);
+        Assert.Equal(expected: 0, actual: options.MinItemBudget);
+        Assert.Equal(expected: int.MaxValue, actual: options.ItemBudget);
     }
 
     [Fact]
@@ -698,11 +704,11 @@ public sealed class CvSelectionConfigurationTests
 
         Assert.All(configuration.Selection.Options, options =>
         {
-            Assert.Equal(0, options.MinItemBudget);
+            Assert.Equal(expected: 0, actual: options.MinItemBudget);
             Assert.Null(options.ItemBudget);
-            Assert.Equal(0, options.ScoreLowerBound);
-            Assert.Equal(0, options.RecencyBoost);
-            Assert.Equal(0f, options.DirectMatchBoost);
+            Assert.Equal(expected: 0, actual: options.ScoreLowerBound);
+            Assert.Equal(expected: 0, actual: options.RecencyBoost);
+            Assert.Equal(expected: 0f, actual: options.DirectMatchBoost);
         });
 
         _ = configuration.BuildSearch(TagsDatabaseFactory.Create().TagsDatabase);
@@ -726,7 +732,7 @@ public sealed class CvSelectionConfigurationTests
         var configuration = await LoadAsync(json);
 
         Assert.Null(configuration.Selection.Education.ItemBudget);
-        Assert.Equal(0.25f, configuration.Selection.WorkExperience.RecencyBoost);
+        Assert.Equal(expected: 0.25f, actual: configuration.Selection.WorkExperience.RecencyBoost);
         Assert.Null(configuration.Selection.PersonalProjects.ItemBudget);
     }
 
@@ -743,7 +749,7 @@ public sealed class CvSelectionConfigurationTests
 
         var exception = await LoadInvalidAsync(json.ToJsonString(), buildSearch: false);
 
-        Assert.Contains("occurs more than once", exception.Message);
+        Assert.Contains(expectedSubstring: "occurs more than once", actualString: exception.Message);
     }
 
     [Fact]
@@ -774,7 +780,7 @@ public sealed class CvSelectionConfigurationTests
             invalidJson.ToJsonString(),
             buildSearch: false);
 
-        Assert.Equal(13, exception.Errors.Length);
+        Assert.Equal(expected: 13, actual: exception.Errors.Length);
         Assert.Contains(exception.Errors, error => error.Contains("required tag", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(exception.Errors, error => error.Contains("skills", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(exception.Errors, error => error.Contains("technologies", StringComparison.OrdinalIgnoreCase));
@@ -787,7 +793,8 @@ public sealed class CvSelectionConfigurationTests
     public async Task LoadAsync_RejectsUnknownAndDuplicateTags()
     {
         var duplicateTag = await ReadFixtureTreeAsync();
-        duplicateTag.Array("requiredTags").Add(new JsonObject
+        duplicateTag.Array("requiredTags")
+            .Add(new JsonObject
         {
             ["name"] = ".net",
             ["weight"] = 1,
@@ -795,7 +802,7 @@ public sealed class CvSelectionConfigurationTests
         var duplicateException = await LoadInvalidAsync(
             duplicateTag.ToJsonString(),
             buildSearch: false);
-        Assert.Contains("more than once", duplicateException.Message);
+        Assert.Contains(expectedSubstring: "more than once", actualString: duplicateException.Message);
 
         var unknownTag = await ReadFixtureTreeAsync();
         unknownTag.Array("requiredTags")[0]!.AsObject()["name"] =
@@ -803,7 +810,7 @@ public sealed class CvSelectionConfigurationTests
         var unknownException = await LoadInvalidAsync(
             unknownTag.ToJsonString(),
             buildSearch: true);
-        Assert.Contains("was not found", unknownException.Message);
+        Assert.Contains(expectedSubstring: "was not found", actualString: unknownException.Message);
     }
 
     [Fact]
@@ -826,18 +833,169 @@ public sealed class CvSelectionConfigurationTests
             }
             """,
             buildSearch: false);
-        Assert.Contains("could not be mapped", unknownPropertyException.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: "could not be mapped", actualString: unknownPropertyException.Message, StringComparison.OrdinalIgnoreCase);
 
         var missingMemberException = await LoadInvalidAsync("{}", buildSearch: false);
-        Assert.Contains("required properties", missingMemberException.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: "required properties", actualString: missingMemberException.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Parse_MapsValidConfigurationAndAllowsCommentsAndTrailingCommas()
+    {
+        var json = await ReadFixtureAsync();
+        var openBraceEnd = json.IndexOf('{') + 1;
+        json = json.Insert(openBraceEnd, "\n  // In-memory editor config");
+        var closeBraceIndex = json.LastIndexOf('}');
+        json = json.Insert(closeBraceIndex, ",");
+
+        var parsed = CvSelectionConfigurationLoader.Parse(json);
+        var loaded = await CvSelectionConfigurationLoader.LoadAsync(
+            FixturePath,
+            CancellationToken.None);
+
+        Assert.Equal(expected: loaded.PageCount, actual: parsed.PageCount);
+        Assert.Equal(expected: loaded.Skills.ToArray(), actual: parsed.Skills.ToArray());
+        Assert.Equal(expected: loaded.Technologies.ToArray(), actual: parsed.Technologies.ToArray());
+        Assert.Equal(expected: loaded.SectionOrder.ToArray(), actual: parsed.SectionOrder.ToArray());
+        Assert.Equal(expected: loaded.Mmr, actual: parsed.Mmr);
+        Assert.Equal(
+            expected: loaded.Selection.Education.ItemBudget,
+            actual: parsed.Selection.Education.ItemBudget);
+    }
+
+    [Fact]
+    public void Parse_ThrowsCvConfigurationException_OnMalformedJsonUsingSourceName()
+    {
+        var defaultSourceException = Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse("{ invalid"));
+        var customSourceException = Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse(
+                json: "{ invalid",
+                sourceName: "editor-buffer.json"));
+
+        Assert.Contains(
+            expectedSubstring: "'config.json'",
+            actualString: defaultSourceException.Message,
+            StringComparison.Ordinal);
+        Assert.Equal(expected: "config.json", actual: defaultSourceException.SourceName);
+        Assert.IsType<JsonException>(defaultSourceException.InnerException);
+
+        Assert.Contains(
+            expectedSubstring: "'editor-buffer.json'",
+            actualString: customSourceException.Message,
+            StringComparison.Ordinal);
+        Assert.Equal(expected: "editor-buffer.json", actual: customSourceException.SourceName);
+        Assert.IsType<JsonException>(customSourceException.InnerException);
+    }
+
+    [Fact]
+    public void Parse_ThrowsCvConfigurationException_OnNullJsonLiteralOrEmptyInput()
+    {
+        var nullLiteralException = Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse("null"));
+        var emptyInputException = Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse(string.Empty));
+
+        Assert.Equal(
+            expected: "The configuration file must contain a JSON object.",
+            actual: nullLiteralException.Message);
+        Assert.Contains(
+            expectedSubstring: "'config.json'",
+            actualString: emptyInputException.Message,
+            StringComparison.Ordinal);
+        Assert.IsType<JsonException>(emptyInputException.InnerException);
+    }
+
+    [Fact]
+    public async Task Parse_ThrowsCvConfigurationException_OnDomainValidationErrors()
+    {
+        var invalidTree = await ReadFixtureTreeAsync();
+        invalidTree.Array("skills")[0] = " ";
+        var invalidJson = invalidTree
+            .Set("mmr.relevanceWeight", 1.5)
+            .ToJsonString();
+
+        var exception = Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse(invalidJson));
+
+        Assert.Equal(expected: 2, actual: exception.Errors.Length);
+        Assert.Contains(
+            exception.Errors,
+            error => error.Contains("skills", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(
+            exception.Errors,
+            error => error.Contains("mmr.relevanceWeight", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Parse_ThrowsCvConfigurationException_OnMissingRequiredJsonMembers()
+    {
+        var missingSkillsJson = (await ReadFixtureTreeAsync())
+            .Remove("skills")
+            .ToJsonString();
+
+        var exception = Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse(missingSkillsJson));
+
+        Assert.Equal(expected: "config.json", actual: exception.SourceName);
+        Assert.IsType<JsonException>(exception.InnerException);
+        Assert.Contains(
+            expectedSubstring: "skills",
+            actualString: exception.Message,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Parse_ThrowsArgumentNullException_WhenJsonIsNull()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => CvSelectionConfigurationLoader.Parse(null!));
+    }
+
+    [Fact]
+    public async Task CreateSerializerOptions_ReturnsIndependentCopyMatchingLoaderOptions()
+    {
+        var options = CvSelectionConfigurationLoader.CreateSerializerOptions();
+
+        Assert.True(options.AllowTrailingCommas);
+        Assert.Equal(expected: JsonCommentHandling.Skip, actual: options.ReadCommentHandling);
+        Assert.Equal(expected: JsonNamingPolicy.CamelCase, actual: options.PropertyNamingPolicy);
+        Assert.False(options.PropertyNameCaseInsensitive);
+        Assert.Equal(
+            expected: System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+            actual: options.UnmappedMemberHandling);
+        Assert.Contains(
+            options.Converters,
+            static converter => converter is System.Text.Json.Serialization.JsonStringEnumConverter<Section>);
+
+        options.PropertyNameCaseInsensitive = true;
+        options.UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip;
+        options.Converters.Clear();
+
+        var freshOptions = CvSelectionConfigurationLoader.CreateSerializerOptions();
+        Assert.False(freshOptions.PropertyNameCaseInsensitive);
+        Assert.Equal(
+            expected: System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+            actual: freshOptions.UnmappedMemberHandling);
+        Assert.Contains(
+            freshOptions.Converters,
+            static converter => converter is System.Text.Json.Serialization.JsonStringEnumConverter<Section>);
+
+        var fixtureWithUnknownMember = (await ReadFixtureTreeAsync())
+            .Set("unexpected", true)
+            .ToJsonString();
+        Assert.Throws<CvConfigurationException>(
+            () => CvSelectionConfigurationLoader.Parse(fixtureWithUnknownMember));
     }
 
     private static async Task<CvConfigurationException> LoadInvalidAsync(string json, bool buildSearch)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"FindJobHelper-config-{Guid.NewGuid():N}.json");
+        var tempDirectory = Path.GetTempPath();
+        var fileName = $"FindJobHelper-config-{Guid.NewGuid():N}.json";
+        var path = Path.Combine(tempDirectory, fileName);
         try
         {
-            await File.WriteAllTextAsync(path, json);
+            await File.WriteAllTextAsync(path: path, contents: json);
             var exception = await Assert.ThrowsAsync<CvConfigurationException>(async () =>
             {
                 var configuration = await CvSelectionConfigurationLoader.LoadAsync(
@@ -858,10 +1016,12 @@ public sealed class CvSelectionConfigurationTests
 
     private static async Task<CvSelectionConfiguration> LoadAsync(string json)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"FindJobHelper-config-{Guid.NewGuid():N}.json");
+        var tempDirectory = Path.GetTempPath();
+        var fileName = $"FindJobHelper-config-{Guid.NewGuid():N}.json";
+        var path = Path.Combine(tempDirectory, fileName);
         try
         {
-            await File.WriteAllTextAsync(path, json);
+            await File.WriteAllTextAsync(path: path, contents: json);
             return await CvSelectionConfigurationLoader.LoadAsync(path, CancellationToken.None);
         }
         finally
@@ -880,12 +1040,18 @@ public sealed class CvSelectionConfigurationTests
         return (await ReadFixtureTreeAsync())
             .Remove("limitToOnePage")
             .Remove("pageCount")
-            .SetJson("sectionOrder", sectionOrder)
+            .SetJson(path: "sectionOrder", json: sectionOrder)
             .ToJsonString();
     }
 
-    private static string FixturePath => Path.Combine(
-        AppContext.BaseDirectory,
-        "data",
-        "cli-e2e-config.json");
+    private static string FixturePath
+    {
+        get
+        {
+            return Path.Combine(
+                AppContext.BaseDirectory,
+                "data",
+                "cli-e2e-config.json");
+        }
+    }
 }

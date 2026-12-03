@@ -15,14 +15,17 @@ internal interface ILatexMeasurementRunResult;
 internal sealed record SuccessfulLatexMeasurementRun(
     IReadOnlyDictionary<MeasurementCorrelationId, LatexHeight> Measurements) : ILatexMeasurementRunResult;
 
+internal readonly record struct LatexMeasurementRunRequest(
+    string TemplatePath,
+    IReadOnlyList<LatexMeasurementRequest> Requests,
+    LatexFontOptions FontOptions,
+    LatexExecutionOptions Options);
+
 internal interface ILatexMeasurementRunner
 {
     Task<ILatexMeasurementRunResult> MeasureAsync(
-        string templatePath,
-        IReadOnlyList<LatexMeasurementRequest> requests,
+        LatexMeasurementRunRequest request,
         IProgressReporter progress,
-        LatexFontOptions fontOptions,
-        LatexExecutionOptions options,
         CancellationToken cancellationToken);
 }
 
@@ -42,13 +45,15 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
     }
 
     public async Task<ILatexMeasurementRunResult> MeasureAsync(
-        string templatePath,
-        IReadOnlyList<LatexMeasurementRequest> requests,
+        LatexMeasurementRunRequest request,
         IProgressReporter progress,
-        LatexFontOptions fontOptions,
-        LatexExecutionOptions options,
         CancellationToken cancellationToken)
     {
+        var templatePath = request.TemplatePath;
+        var requests = request.Requests;
+        var fontOptions = request.FontOptions;
+        var options = request.Options;
+        ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(fontOptions);
         ArgumentNullException.ThrowIfNull(options);
@@ -70,11 +75,13 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
         const string resultFileName = "measurement-results.txt";
         try
         {
-            var source = LatexMeasurementDocument.Generate(templatePath, resultFileName, requests, fontOptions);
+            var source = LatexMeasurementDocument.Generate(templatePath: templatePath, resultFileName: resultFileName, requests, fontOptions);
+            var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            var texFilePath = Path.Combine(workingDirectory, texFileName);
             await File.WriteAllTextAsync(
-                Path.Combine(workingDirectory, texFileName),
-                source,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                path: texFilePath,
+                contents: source,
+                encoding,
                 cancellationToken);
 
             var standardOutput = new StringBuilder();
@@ -82,6 +89,10 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
             var progressParser = new LatexMeasurementCompletionParser(
                 requests,
                 progress);
+            var outputTarget = PipeTarget.ToStringBuilder(standardOutput);
+            var progressTarget = PipeTarget.ToDelegate(progressParser.ParseLine);
+            var mergedOutputTarget = PipeTarget.Merge(outputTarget, progressTarget);
+            var errorTarget = PipeTarget.ToStringBuilder(standardError);
             CommandResult result;
             try
             {
@@ -96,10 +107,8 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
                     ])
                     .WithWorkingDirectory(workingDirectory)
                     .WithValidation(CommandResultValidation.None)
-                    .WithStandardOutputPipe(PipeTarget.Merge(
-                        PipeTarget.ToStringBuilder(standardOutput),
-                        PipeTarget.ToDelegate(progressParser.ParseLine)))
-                    .WithStandardErrorPipe(PipeTarget.ToStringBuilder(standardError))
+                    .WithStandardOutputPipe(mergedOutputTarget)
+                    .WithStandardErrorPipe(errorTarget)
                     .ExecuteAsync(cancellationToken);
             }
             catch (OperationCanceledException)
@@ -109,10 +118,10 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
             catch (Exception exception)
             {
                 var incomplete = LatexFailureClassifier.ClassifyLaunchFailure(
-                    Path.GetFileName(_executables.XeLatex),
+                    executableName: Path.GetFileName(_executables.XeLatex),
                     LatexExecutionPhase.HeightMeasurement,
                     exception,
-                    workingDirectory,
+                    diagnosticDirectory: workingDirectory,
                     options);
                 if (incomplete is not null)
                 {
@@ -121,8 +130,8 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
 
                 var failure = new LatexCompilationFailure(
                     LatexExecutionPhase.HeightMeasurement,
-                    exception.Message,
-                    workingDirectory,
+                    Diagnostic: exception.Message,
+                    DiagnosticDirectory: workingDirectory,
                     null,
                     options);
                 return Retain(failure);
@@ -135,9 +144,9 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
                     ? await File.ReadAllTextAsync(latexLogPath, cancellationToken)
                     : output;
                 var incomplete = LatexFailureClassifier.ClassifyLog(
-                    latexLog,
+                    log: latexLog,
                     LatexExecutionPhase.HeightMeasurement,
-                    workingDirectory,
+                    diagnosticDirectory: workingDirectory,
                     options);
                 if (incomplete is not null)
                 {
@@ -147,22 +156,24 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
                 {
                     return Retain(new MetadataOverflowFailure());
                 }
-                return Retain(new LatexCompilationFailure(
+                var diagnostic = LatexFailureClassifier.FirstDiagnostic(
+                    log: latexLog,
+                    fallback: $"XeLaTeX exited with code {result.ExitCode}.");
+                var compilationFailure = new LatexCompilationFailure(
                     LatexExecutionPhase.HeightMeasurement,
-                    LatexFailureClassifier.FirstDiagnostic(
-                        latexLog,
-                        $"XeLaTeX exited with code {result.ExitCode}."),
-                    workingDirectory,
+                    Diagnostic: diagnostic,
+                    DiagnosticDirectory: workingDirectory,
                     result.ExitCode,
-                    options));
+                    options);
+                return Retain(compilationFailure);
             }
 
             var resultPath = Path.Combine(workingDirectory, resultFileName);
             if (!File.Exists(resultPath))
             {
                 return Retain(new MeasurementDataFailure(
-                    "XeLaTeX completed without producing the height result file.",
-                    workingDirectory));
+                    Diagnostic: "XeLaTeX completed without producing the height result file.",
+                    DiagnosticDirectory: workingDirectory));
             }
 
             var lines = await File.ReadAllLinesAsync(resultPath, cancellationToken);
@@ -173,7 +184,7 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
             }
             catch (CvMeasurementException exception)
             {
-                return Retain(new MeasurementDataFailure(exception.Message, workingDirectory));
+                return Retain(new MeasurementDataFailure(Diagnostic: exception.Message, DiagnosticDirectory: workingDirectory));
             }
             progressParser.CompleteMissingMeasurements();
             return new SuccessfulLatexMeasurementRun(parsed);
@@ -209,9 +220,14 @@ internal sealed class XeLatexMeasurementRunner : ILatexMeasurementRunner
 internal sealed class XeLatexMeasurementRunnerBuilder
 {
     private LatexExecutablePaths _executables = LatexExecutablePaths.FromPath;
-    private Func<string> _workingDirectoryFactory = static () => Path.Combine(
-        Path.GetTempPath(),
-        $"FindJobHelper-measurement-{Guid.NewGuid():N}");
+    private Func<string> _workingDirectoryFactory = CreateDefaultWorkingDirectory;
+
+    private static string CreateDefaultWorkingDirectory()
+    {
+        var tempRoot = Path.GetTempPath();
+        var directoryName = $"FindJobHelper-measurement-{Guid.NewGuid():N}";
+        return Path.Combine(tempRoot, directoryName);
+    }
 
     public XeLatexMeasurementRunnerBuilder WithExecutables(LatexExecutablePaths executables)
     {
@@ -228,9 +244,12 @@ internal sealed class XeLatexMeasurementRunnerBuilder
         return this;
     }
 
-    public XeLatexMeasurementRunner Build() => new(
-        _executables,
-        _workingDirectoryFactory);
+    public XeLatexMeasurementRunner Build()
+    {
+        return new(
+            _executables,
+            _workingDirectoryFactory);
+    }
 }
 
 internal sealed class LatexMeasurementCompletionParser
@@ -280,7 +299,12 @@ internal sealed class LatexMeasurementCompletionParser
                 return false;
             }
 
-            return marker.Id.Category == LatexProgressMarkerCategory.Measurement;
+            if (marker.Id.Category == LatexProgressMarkerCategory.Measurement)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 
@@ -324,14 +348,17 @@ internal static class LatexMeasurementDocument
         ArgumentNullException.ThrowIfNull(fontOptions);
         var normalizedTemplatePath = templatePath.Replace('\\', '/');
         var source = new StringBuilder();
-        source.Append("\\input{").Append(normalizedTemplatePath).AppendLine("}");
+        source.Append("\\input{")
+            .Append(normalizedTemplatePath)
+            .AppendLine("}");
         source.AppendLine(LatexFontConfigurationRenderer.Render(fontOptions));
         source.AppendLine(@"\begin{document}");
         source.AppendLine(@"\pagestyle{fancy}");
         source.AppendLine(@"\newwrite\fjhmeasurementresults");
         source.AppendLine(@"\newcount\fjhmeasurementpage");
         source.AppendLine(@"\newdimen\fjhmeasurementpagetotal");
-        source.Append("\\immediate\\openout\\fjhmeasurementresults=").AppendLine(resultFileName);
+        source.Append("\\immediate\\openout\\fjhmeasurementresults=")
+            .AppendLine(resultFileName);
 
         foreach (var request in requests)
         {
@@ -402,7 +429,9 @@ internal static class LatexMeasurementResultParser
         IEnumerable<string> lines,
         IReadOnlyList<LatexMeasurementRequest> requests)
     {
-        var expected = requests.ToDictionary(static request => request.CorrelationId);
+        var expected = requests.ToDictionary(
+            keySelector: static request => request.CorrelationId,
+            elementSelector: static request => request);
         var results = new Dictionary<MeasurementCorrelationId, LatexHeight>();
         foreach (var line in lines)
         {
@@ -414,13 +443,11 @@ internal static class LatexMeasurementResultParser
             var fields = line.Split('|');
             if (fields.Length != 6)
             {
-                throw new CvMeasurementException(
-                    $"Malformed LaTeX measurement result line: '{line}'.");
+                throw CvMeasurementException.MalformedResultLine(line);
             }
             if (fields[0] != "FJH1")
             {
-                throw new CvMeasurementException(
-                    $"Malformed LaTeX measurement result line: '{line}'.");
+                throw CvMeasurementException.MalformedResultLine(line);
             }
 
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -429,29 +456,26 @@ internal static class LatexMeasurementResultParser
                 var equals = fields[i].IndexOf('=');
                 if (equals <= 0)
                 {
-                    throw new CvMeasurementException(
-                        $"Malformed LaTeX measurement result field in '{line}'.");
+                    throw CvMeasurementException.MalformedResultField(line);
                 }
                 var key = fields[i][..equals];
                 var fieldValue = fields[i][(equals + 1)..];
                 if (!values.TryAdd(key, fieldValue))
                 {
-                    throw new CvMeasurementException(
-                        $"Malformed LaTeX measurement result field in '{line}'.");
+                    throw CvMeasurementException.MalformedResultField(line);
                 }
             }
 
             RequireKeys(values, line, "corr", "rule", "kind", "sha256", "height-sp");
-            var correlation = ParseCorrelation(values["corr"], line);
+            var correlationToken = values["corr"];
+            var correlation = ParseCorrelation(value: correlationToken, line: line);
             if (!expected.TryGetValue(correlation, out var request))
             {
-                throw new CvMeasurementException(
-                    $"Unknown LaTeX measurement correlation '{values["corr"]}'.");
+                throw CvMeasurementException.UnknownCorrelation(correlationToken);
             }
             if (results.ContainsKey(correlation))
             {
-                throw new CvMeasurementException(
-                    $"Duplicate LaTeX measurement correlation '{values["corr"]}'.");
+                throw CvMeasurementException.DuplicateCorrelation(correlationToken);
             }
 
             ValidateMetadata(values, request);
@@ -464,8 +488,7 @@ internal static class LatexMeasurementResultParser
         {
             var missing = expected.Keys.Where(id => !results.ContainsKey(id));
             var missingText = string.Join(", ", missing);
-            throw new CvMeasurementException(
-                $"Missing LaTeX measurement results for: {missingText}.");
+            throw CvMeasurementException.MissingResults(missingText);
         }
 
         return results;
@@ -477,11 +500,11 @@ internal static class LatexMeasurementResultParser
                 value.AsSpan(),
                 out var markerId))
         {
-            throw new CvMeasurementException($"Malformed correlation token in '{line}'.");
+            throw CvMeasurementException.MalformedCorrelationToken(line);
         }
         if (markerId.Category != LatexProgressMarkerCategory.Measurement)
         {
-            throw new CvMeasurementException($"Malformed correlation token in '{line}'.");
+            throw CvMeasurementException.MalformedCorrelationToken(line);
         }
         return new(markerId.Value);
     }
@@ -493,15 +516,13 @@ internal static class LatexMeasurementResultParser
     {
         if (values.Count != keys.Length)
         {
-            throw new CvMeasurementException(
-                $"Malformed LaTeX measurement metadata in '{line}'.");
+            throw CvMeasurementException.MalformedMetadata(line);
         }
         foreach (var key in keys)
         {
             if (!values.ContainsKey(key))
             {
-                throw new CvMeasurementException(
-                    $"Malformed LaTeX measurement metadata in '{line}'.");
+                throw CvMeasurementException.MalformedMetadata(line);
             }
         }
     }
@@ -534,32 +555,27 @@ internal static class LatexMeasurementResultParser
                 CultureInfo.InvariantCulture,
                 out var rule))
         {
-            throw new CvMeasurementException(
-                $"LaTeX measurement metadata mismatch for correlation '{correlation}'.");
+            throw CvMeasurementException.MetadataMismatch(correlation);
         }
         if (rule != request.CacheKey.RuleVersion)
         {
-            throw new CvMeasurementException(
-                $"LaTeX measurement metadata mismatch for correlation '{correlation}'.");
+            throw CvMeasurementException.MetadataMismatch(correlation);
         }
 
         var expectedKind = request.CacheKey.Kind.ToString();
         if (values["kind"] != expectedKind)
         {
-            throw new CvMeasurementException(
-                $"LaTeX measurement metadata mismatch for correlation '{correlation}'.");
+            throw CvMeasurementException.MetadataMismatch(correlation);
         }
 
         var hash = values["sha256"];
         if (!IsSha256(hash))
         {
-            throw new CvMeasurementException(
-                $"LaTeX measurement metadata mismatch for correlation '{correlation}'.");
+            throw CvMeasurementException.MetadataMismatch(correlation);
         }
         if (hash != request.CacheKey.ContentHash)
         {
-            throw new CvMeasurementException(
-                $"LaTeX measurement metadata mismatch for correlation '{correlation}'.");
+            throw CvMeasurementException.MetadataMismatch(correlation);
         }
     }
 
@@ -572,13 +588,11 @@ internal static class LatexMeasurementResultParser
                 CultureInfo.InvariantCulture,
                 out var height))
         {
-            throw new CvMeasurementException(
-                $"Invalid LaTeX measurement height for correlation '{correlation}'.");
+            throw CvMeasurementException.InvalidHeight(correlation);
         }
         if (height < 0)
         {
-            throw new CvMeasurementException(
-                $"Invalid LaTeX measurement height for correlation '{correlation}'.");
+            throw CvMeasurementException.InvalidHeight(correlation);
         }
 
         return height;

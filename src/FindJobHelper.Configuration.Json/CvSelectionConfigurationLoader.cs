@@ -8,15 +8,37 @@ public static class CvSelectionConfigurationLoader
 {
     public static Task<CvSelectionConfiguration> LoadAsync(
         string filePath,
-        CancellationToken cancellationToken) =>
-        CvConfigurationJsonLoader.LoadAsync<JsonCvSelectionConfiguration, CvSelectionConfiguration>(
+        CancellationToken cancellationToken)
+    {
+        return CvConfigurationJsonLoader.LoadAsync<JsonCvSelectionConfiguration, CvSelectionConfiguration>(
             filePath,
             static json => json.ToDomain(),
             cancellationToken);
+    }
+
+    public static CvSelectionConfiguration Parse(
+        string json,
+        string sourceName = "config.json")
+    {
+        return CvConfigurationJsonLoader.Parse<JsonCvSelectionConfiguration, CvSelectionConfiguration>(
+            json: json,
+            sourceName: sourceName,
+            map: static parsed => parsed.ToDomain());
+    }
+
+    public static JsonSerializerOptions CreateSerializerOptions()
+    {
+        return CvConfigurationJsonLoader.CreateSerializerOptions();
+    }
 }
 
 internal static class CvConfigurationJsonLoader
 {
+    public static JsonSerializerOptions CreateSerializerOptions()
+    {
+        return new JsonSerializerOptions(JsonOptions);
+    }
+
     public static async Task<TDomain> LoadAsync<TJson, TDomain>(
         string filePath,
         Func<TJson, TDomain> map,
@@ -28,7 +50,7 @@ internal static class CvConfigurationJsonLoader
         var fullPath = Path.GetFullPath(filePath);
         if (!File.Exists(fullPath))
         {
-            throw new CvConfigurationException($"Configuration file was not found: '{fullPath}'.");
+            throw CvConfigurationException.FileNotFound(fullPath);
         }
 
         try
@@ -38,19 +60,50 @@ internal static class CvConfigurationJsonLoader
                 input,
                 JsonOptions,
                 cancellationToken);
-            if (json is null)
-            {
-                throw new CvConfigurationException("The configuration file must contain a JSON object.");
-            }
-
-            return map(json);
+            return MapDeserialized(json, map);
         }
         catch (JsonException ex)
         {
-            throw new CvConfigurationException(
-                $"Configuration file '{fullPath}' is invalid: {ex.Message}",
-                ex);
+            throw CvConfigurationException.InvalidContent(
+                sourceName: fullPath,
+                innerException: ex);
         }
+    }
+
+    public static TDomain Parse<TJson, TDomain>(
+        string json,
+        string sourceName,
+        Func<TJson, TDomain> map)
+        where TJson : class
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        ArgumentNullException.ThrowIfNull(map);
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<TJson>(json, JsonOptions);
+            return MapDeserialized(parsed, map);
+        }
+        catch (JsonException ex)
+        {
+            throw CvConfigurationException.InvalidContent(
+                sourceName: sourceName,
+                innerException: ex);
+        }
+    }
+
+    private static TDomain MapDeserialized<TJson, TDomain>(
+        TJson? deserialized,
+        Func<TJson, TDomain> map)
+        where TJson : class
+    {
+        if (deserialized is null)
+        {
+            throw new CvConfigurationException("The configuration file must contain a JSON object.");
+        }
+
+        return map(deserialized);
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()

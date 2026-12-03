@@ -33,7 +33,8 @@ internal static class LatexConverter
             next(node, context);
             output.Append('}');
         })
-        .Override<StyledText>(next => (node, context) =>
+        .Override<StyledText>(
+        next => (node, context) =>
         {
             var output = context.GetOutput();
             var closingBraces = 0;
@@ -46,7 +47,9 @@ internal static class LatexConverter
             {
                 if (node.Style.HasFlag(style.Flag))
                 {
-                    output.Append('\\').Append(style.Command).Append('{');
+                    output.Append('\\')
+                            .Append(style.Command)
+                            .Append('{');
                     closingBraces++;
                 }
             }

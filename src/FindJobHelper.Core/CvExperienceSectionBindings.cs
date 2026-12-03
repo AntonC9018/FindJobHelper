@@ -35,7 +35,7 @@ public sealed class CvExperienceSectionBindings(
             return Section.PersonalProjects;
         }
 
-        throw new KeyNotFoundException($"Experience key '{key}' is not bound to a CV section.");
+        throw UnboundExperienceKeyException.Create(key);
     }
 
     public void Apply(SearchResult result, CvDataModel model)
@@ -46,5 +46,22 @@ public sealed class CvExperienceSectionBindings(
         model.Educations = result.Get(EducationKey);
         model.WorkExperiences = result.Get(WorkKey);
         model.PersonalProjects = result.Get(PersonalProjectsKey);
+    }
+}
+
+internal sealed class UnboundExperienceKeyException : KeyNotFoundException
+{
+    private UnboundExperienceKeyException(ExperienceKey key, string message)
+        : base(message)
+    {
+        Key = key;
+    }
+
+    public ExperienceKey Key { get; }
+
+    public static UnboundExperienceKeyException Create(ExperienceKey key)
+    {
+        var message = $"Experience key '{key}' is not bound to a CV section.";
+        return new(key: key, message: message);
     }
 }
