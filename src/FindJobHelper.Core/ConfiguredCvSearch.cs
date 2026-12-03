@@ -52,32 +52,50 @@ public sealed record ConfiguredCvSearch(
         ArgumentNullException.ThrowIfNull(measurements);
         ArgumentNullException.ThrowIfNull(progress);
 
-        var admissionPolicy = new PageLayoutSelectionAdmissionPolicy(
-            database,
-            measurements,
-            Sections,
-            SectionOrder,
-            PageCount,
-            PageLayout);
-        var result = Search.Run(database, admissionPolicy, progress);
-        string? layoutValidationError = null;
+        PageLayoutSelectionAdmissionPolicy admissionPolicy;
         try
         {
-            if (PageLayout is null)
-            {
-                admissionPolicy.RequireExactPageCount();
-            }
-            else
-            {
-                admissionPolicy.RequireCompletePageLayout();
-            }
+            admissionPolicy = new PageLayoutSelectionAdmissionPolicy(
+                database,
+                measurements,
+                Sections,
+                SectionOrder,
+                PageCount,
+                PageLayout);
         }
         catch (CvLayoutException ex)
         {
-            layoutValidationError = ex.Message;
+            return Search.RunAbortedLayoutTrace(
+                database: database,
+                layoutError: ex.Message,
+                progress: progress);
         }
 
-        return result.Trace with
+        var execution = Search.RunForTrace(
+            database: database,
+            admissionPolicy: admissionPolicy,
+            progress: progress);
+        var layoutValidationError = execution.LayoutError;
+        if (layoutValidationError is null)
+        {
+            try
+            {
+                if (PageLayout is null)
+                {
+                    admissionPolicy.RequireExactPageCount();
+                }
+                else
+                {
+                    admissionPolicy.RequireCompletePageLayout();
+                }
+            }
+            catch (CvLayoutException ex)
+            {
+                layoutValidationError = ex.Message;
+            }
+        }
+
+        return execution.Trace with
         {
             LayoutEvaluated = true,
             LayoutValidationError = layoutValidationError,

@@ -57,7 +57,10 @@ internal sealed class ExperienceTypeDescriptor :
     {
         if (Enum.TryParse<ExperienceType>(value, ignoreCase: true, out var parsed))
         {
-            return parsed;
+            if (Enum.IsDefined(parsed))
+            {
+                return parsed;
+            }
         }
 
         throw new FormatException();

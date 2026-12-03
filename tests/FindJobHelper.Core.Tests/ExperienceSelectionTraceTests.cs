@@ -410,6 +410,194 @@ public sealed class ExperienceSelectionTraceTests
         Assert.Equal(expected: ExperienceItemTraceOutcome.Selected, actual: tracedItem.Outcome);
     }
 
+    [Fact]
+    public void Trace_AlwaysItemBlockedByExclusionSetWithoutTagMatches_ReportsExclusionSetConflict()
+    {
+        var dotnetTag = new Tag(".NET");
+        var unrelatedTag = new Tag("Unrelated");
+        var dbBuilder = new ExperienceDatabaseBuilder();
+        var acme = dbBuilder.Place("Acme Corp");
+
+        dbBuilder.Job(job =>
+        {
+            job.Title("Principal Engineer");
+            job.Place(acme);
+            var start = new OptionalDateParts(Year: 2024, Month: 1);
+            job.DateRange(DateRange.Ongoing(start));
+            var firstAlways = job.Item(item =>
+            {
+                item.Text($"Always item one.");
+                item.Tag(dotnetTag, 10);
+                item.Required().Always();
+            });
+            var secondAlways = job.Item(item =>
+            {
+                item.Text($"Always item two without matching tags.");
+                item.Tag(unrelatedTag, 5);
+                item.Required().Always();
+            });
+            job.DoNotIncludeTogether([firstAlways, secondAlways]);
+        });
+
+        var database = dbBuilder.Build();
+        var searchBuilder = new SearchBuilder();
+        searchBuilder.Tags(WeightedTags.Create([new ConfiguredTagWeight(dotnetTag, 1.0f)]));
+        searchBuilder.Configure(
+            WorkKey,
+            static list => list.Type == ExperienceType.Job,
+            static options =>
+            {
+                options.ItemBudget = 5;
+            });
+
+        var search = searchBuilder.Build();
+        var result = search.Run(database.Experiences, NoOpProgressReporter.Instance);
+        var jobTrace = Assert.Single(result.Trace.Experiences);
+        var secondTrace = FindItem(jobTrace, "Always item two without matching tags.");
+        Assert.Equal(expected: ExperienceItemTraceOutcome.ExclusionSetConflict, actual: secondTrace.Outcome);
+    }
+
+    [Fact]
+    public void RunTrace_CapturesFixedContentOverflowAndRequiredItemOverflowWithoutLosingPriorSelections()
+    {
+        var tagsBuilder = new TagsDatabaseBuilder();
+        tagsBuilder.Tag(".NET");
+        var tagsDatabase = tagsBuilder.Build().Database!;
+        var dotnetTag = new Tag(".NET");
+
+        var dbBuilder = new ExperienceDatabaseBuilder();
+        var acme = dbBuilder.Place("Acme Corp");
+        dbBuilder.Job(job =>
+        {
+            job.Title("Staff Engineer");
+            job.Place(acme);
+            var start = new OptionalDateParts(Year: 2024, Month: 1);
+            job.DateRange(DateRange.Ongoing(start));
+            job.Item(item =>
+            {
+                item.Text($"First required bullet.");
+                item.Tag(dotnetTag, 10);
+                item.Required().Always();
+            });
+            job.Item(item =>
+            {
+                item.Text($"Oversized required bullet.");
+                item.Tag(dotnetTag, 9);
+                item.Required().Always();
+            });
+        });
+
+        var database = dbBuilder.Build();
+        var searchBuilder = new SearchBuilder();
+        var dotnetWeights = new[] { new NamedTagWeight(Tag: ".NET", Weight: 1.0f) };
+        searchBuilder.Tags(tagsDatabase.Weighted(dotnetWeights));
+        searchBuilder.Configure(
+            WorkKey,
+            static list => list.Type == ExperienceType.Job,
+            static options =>
+            {
+                options.ItemBudget = 5;
+            });
+
+        var bindings = new CvExperienceSectionBindings(
+            educationKey: new ExperienceKey("Education"),
+            workKey: WorkKey,
+            personalProjectsKey: ProjectsKey);
+        var configuredSearch = new ConfiguredCvSearch(
+            Search: searchBuilder.Build(),
+            Sections: bindings,
+            Skills: [],
+            Technologies: [],
+            SectionOrder: [Section.WorkExperience],
+            PageCount: CvPageCount.OnePage,
+            PageLayout: null);
+
+        var listId = new ExperienceListId(0);
+        var firstItemId = new ExperienceItemId(listId, 0);
+        var secondItemId = new ExperienceItemId(listId, 1);
+
+        var fixedOverflowHeader = new LatexHeight(900);
+        var fixedOverflowFooter = new LatexHeight(200);
+        var usableHeight = new LatexHeight(1000);
+        var fixedOverflowMeasurements = new CvMeasurementSnapshot(
+            experienceItems: new Dictionary<ExperienceItemId, LatexHeight>
+            {
+                [firstItemId] = new LatexHeight(20),
+                [secondItemId] = new LatexHeight(20),
+            },
+            experienceHeadings: new Dictionary<ExperienceListId, LatexHeight>
+            {
+                [listId] = new LatexHeight(30),
+            },
+            experienceChrome: new Dictionary<ExperienceListId, LatexHeight>
+            {
+                [listId] = new LatexHeight(40),
+            },
+            currentPageCompleteSections: new Dictionary<Section, LatexHeight>(),
+            currentPageSectionChrome: new Dictionary<Section, LatexHeight>
+            {
+                [Section.WorkExperience] = new LatexHeight(20),
+            },
+            freshPageSectionChrome: new Dictionary<Section, LatexHeight>
+            {
+                [Section.WorkExperience] = new LatexHeight(20),
+            },
+            documentHeader: fixedOverflowHeader,
+            documentFooter: fixedOverflowFooter,
+            usablePageHeight: usableHeight);
+
+        var fixedOverflowTrace = configuredSearch.RunTrace(
+            database: database,
+            measurements: fixedOverflowMeasurements,
+            progress: NoOpProgressReporter.Instance);
+        Assert.True(fixedOverflowTrace.LayoutEvaluated);
+        Assert.NotNull(fixedOverflowTrace.LayoutValidationError);
+        var fixedOverflowJob = Assert.Single(fixedOverflowTrace.Experiences);
+        Assert.Equal(expected: 0, actual: fixedOverflowJob.SelectedItemCount);
+
+        var normalHeader = new LatexHeight(100);
+        var normalFooter = new LatexHeight(20);
+        var requiredOverflowMeasurements = new CvMeasurementSnapshot(
+            experienceItems: new Dictionary<ExperienceItemId, LatexHeight>
+            {
+                [firstItemId] = new LatexHeight(20),
+                [secondItemId] = new LatexHeight(950),
+            },
+            experienceHeadings: new Dictionary<ExperienceListId, LatexHeight>
+            {
+                [listId] = new LatexHeight(30),
+            },
+            experienceChrome: new Dictionary<ExperienceListId, LatexHeight>
+            {
+                [listId] = new LatexHeight(40),
+            },
+            currentPageCompleteSections: new Dictionary<Section, LatexHeight>(),
+            currentPageSectionChrome: new Dictionary<Section, LatexHeight>
+            {
+                [Section.WorkExperience] = new LatexHeight(20),
+            },
+            freshPageSectionChrome: new Dictionary<Section, LatexHeight>
+            {
+                [Section.WorkExperience] = new LatexHeight(20),
+            },
+            documentHeader: normalHeader,
+            documentFooter: normalFooter,
+            usablePageHeight: usableHeight);
+
+        var requiredOverflowTrace = configuredSearch.RunTrace(
+            database: database,
+            measurements: requiredOverflowMeasurements,
+            progress: NoOpProgressReporter.Instance);
+        Assert.True(requiredOverflowTrace.LayoutEvaluated);
+        Assert.NotNull(requiredOverflowTrace.LayoutValidationError);
+        var requiredOverflowJob = Assert.Single(requiredOverflowTrace.Experiences);
+        var firstTrace = FindItem(requiredOverflowJob, "First required bullet.");
+        var secondTrace = FindItem(requiredOverflowJob, "Oversized required bullet.");
+        Assert.Equal(expected: ExperienceItemTraceOutcome.Selected, actual: firstTrace.Outcome);
+        Assert.Equal(expected: ExperienceItemTraceOutcome.AdmissionPolicyRejected, actual: secondTrace.Outcome);
+        Assert.NotNull(secondTrace.RejectionDetail);
+    }
+
     private static ExperienceItemTrace FindItem(ExperienceListTrace experience, string text)
     {
         return Assert.Single(experience.Items, item => item.Text == text);

@@ -351,7 +351,8 @@ public static class ExperienceQueryEngine
     private static ImmutableArray<string> ExtractOriginNames(ImmutableArray<TagMatchOrigin> origins)
     {
         return origins
-            .Select(static origin => origin.RequiredTagGroup.CanonicalTag.Name)
+            .SelectMany(static origin => origin.RequiredTagGroup.ConfiguredTags)
+            .Select(static configured => configured.Tag.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(static name => name, StringComparer.OrdinalIgnoreCase)
             .ToImmutableArray();

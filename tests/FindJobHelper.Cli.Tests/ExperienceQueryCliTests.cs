@@ -98,6 +98,21 @@ public sealed class ExperienceQueryCliTests
     }
 
     [Fact]
+    public async Task Query_UndefinedNumericType_ReturnsParseErrorExitCode()
+    {
+        var result = await RunCliAsync(
+            "query",
+            "--type",
+            "999");
+
+        Assert.Equal(expected: 1, actual: result.ExitCode);
+        Assert.Contains(
+            expectedSubstring: "999",
+            actualString: result.StandardError,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Trace_SkipLayout_OutputsTextAndFilteredJsonTrace()
     {
         var textResult = await RunCliAsync(

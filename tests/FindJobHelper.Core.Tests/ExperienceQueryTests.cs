@@ -53,6 +53,28 @@ public sealed class ExperienceQueryTests
     }
 
     [Fact]
+    public void Execute_WithQueriedAlias_PreservesAliasNameInFromQueryTags()
+    {
+        var fixture = CreateFixture();
+
+        var result = ExperienceQueryEngine.Execute(
+            database: fixture.Database,
+            tagsDatabase: fixture.TagsDatabase,
+            request: new ExperienceQueryRequest
+            {
+                Tags = ["C#"],
+            });
+
+        var relatedProjection = Assert.Single(result.ExpandedTags, static x => x.Tag == "Testing");
+        Assert.Equal(expected: ["C#"], actual: relatedProjection.FromQueryTags.AsEnumerable());
+
+        var qaMatch = Assert.Single(result.Matches, static match => match.Title == "QA Engineer");
+        var qaItem = Assert.Single(qaMatch.Items);
+        var qaTagMatch = Assert.Single(qaItem.MatchedTags);
+        Assert.Equal(expected: ["C#"], actual: qaTagMatch.FromQueryTags.AsEnumerable());
+    }
+
+    [Fact]
     public void Execute_WithIncludeRelatedTagsFalse_MatchesDirectAndAliasesOnly()
     {
         var fixture = CreateFixture();

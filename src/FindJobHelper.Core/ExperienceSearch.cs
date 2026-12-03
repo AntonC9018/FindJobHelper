@@ -326,7 +326,54 @@ public sealed class ExperienceSearch
             DateOnly.FromDateTime(DateTime.Today),
             progress);
     }
+
+    internal ExperienceSelectionTraceExecution RunForTrace(
+        ExperienceDatabase database,
+        ISelectionAdmissionPolicy admissionPolicy,
+        IProgressReporter progress)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(admissionPolicy);
+        ArgumentNullException.ThrowIfNull(progress);
+        return ExperienceSelectionEngine.SelectForTrace(
+            lists: database.Experiences,
+            tags: _tags,
+            mmr: _mmr,
+            groups: _groups,
+            admissionPolicy: admissionPolicy,
+            currentDate: DateOnly.FromDateTime(DateTime.Today),
+            progress: progress,
+            initialLayoutError: null);
+    }
+
+    internal ExperienceSelectionTrace RunAbortedLayoutTrace(
+        ExperienceDatabase database,
+        string layoutError,
+        IProgressReporter progress)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentException.ThrowIfNullOrWhiteSpace(layoutError);
+        ArgumentNullException.ThrowIfNull(progress);
+        var execution = ExperienceSelectionEngine.SelectForTrace(
+            lists: database.Experiences,
+            tags: _tags,
+            mmr: _mmr,
+            groups: _groups,
+            admissionPolicy: UnlimitedSelectionAdmissionPolicy.Instance,
+            currentDate: DateOnly.FromDateTime(DateTime.Today),
+            progress: progress,
+            initialLayoutError: layoutError);
+        return execution.Trace with
+        {
+            LayoutEvaluated = true,
+            LayoutValidationError = layoutError,
+        };
+    }
 }
+
+internal readonly record struct ExperienceSelectionTraceExecution(
+    ExperienceSelectionTrace Trace,
+    string? LayoutError);
 
 public sealed class SearchResult
 {
@@ -513,6 +560,58 @@ internal static class ExperienceSelectionEngine
         DateOnly currentDate,
         IProgressReporter progress)
     {
+        return SelectCore(
+            lists: lists,
+            tags: tags,
+            mmr: mmr,
+            groups: groups,
+            admissionPolicy: admissionPolicy,
+            currentDate: currentDate,
+            progress: progress,
+            captureLayoutException: false,
+            initialLayoutError: null).Result;
+    }
+
+    public static ExperienceSelectionTraceExecution SelectForTrace(
+        IEnumerable<ExperienceList> lists,
+        WeightedTags tags,
+        MmrOptions mmr,
+        ImmutableArray<ExperienceSelectionGroup> groups,
+        ISelectionAdmissionPolicy admissionPolicy,
+        DateOnly currentDate,
+        IProgressReporter progress,
+        string? initialLayoutError)
+    {
+        var execution = SelectCore(
+            lists: lists,
+            tags: tags,
+            mmr: mmr,
+            groups: groups,
+            admissionPolicy: admissionPolicy,
+            currentDate: currentDate,
+            progress: progress,
+            captureLayoutException: true,
+            initialLayoutError: initialLayoutError);
+        return new ExperienceSelectionTraceExecution(
+            Trace: execution.Result.Trace,
+            LayoutError: execution.LayoutError);
+    }
+
+    private readonly record struct SelectionCoreResult(
+        SearchResult Result,
+        string? LayoutError);
+
+    private static SelectionCoreResult SelectCore(
+        IEnumerable<ExperienceList> lists,
+        WeightedTags tags,
+        MmrOptions mmr,
+        ImmutableArray<ExperienceSelectionGroup> groups,
+        ISelectionAdmissionPolicy admissionPolicy,
+        DateOnly currentDate,
+        IProgressReporter progress,
+        bool captureLayoutException,
+        string? initialLayoutError)
+    {
         ArgumentNullException.ThrowIfNull(lists);
         ArgumentNullException.ThrowIfNull(tags);
         ArgumentNullException.ThrowIfNull(mmr);
@@ -572,94 +671,116 @@ internal static class ExperienceSelectionEngine
             .ToList();
 
         var context = new SelectionContext(groups, admissionPolicy);
-        foreach (var scoredList in groupedLists.Where(x => x.Group.Options.IncludeEmptyLists))
-        {
-            context.RequireList(
-                scoredList.Group,
-                scoredList.List,
-                scoredList.ListIndex);
-        }
-
         MmrRanker? ranker = null;
-        if (HasNoCandidates())
+        if (initialLayoutError is not null)
         {
-            return CompleteOutput();
+            return new SelectionCoreResult(
+                Result: CompleteOutput(),
+                LayoutError: initialLayoutError);
         }
 
-        ranker = new MmrRanker(
-            mmr,
-            candidates
-                .Concat(alwaysCandidates)
-                .Max(x => x.AdjustedPreMmrRelevance));
-
-        // Required items can bypass normal candidate filtering. Keep scores for
-        // every item so all content committed through a required closure is
-        // registered with MMR before subsequent candidates are ranked.
-        foreach (var scoredList in groupedLists)
+        string? layoutError = null;
+        try
         {
-            foreach (var item in scoredList.Items)
+            RunSelection();
+        }
+        catch (CvLayoutException ex) when (captureLayoutException)
+        {
+            layoutError = ex.Message;
+        }
+
+        return new SelectionCoreResult(
+            Result: CompleteOutput(),
+            LayoutError: layoutError);
+
+        void RunSelection()
+        {
+            foreach (var scoredList in groupedLists.Where(x => x.Group.Options.IncludeEmptyLists))
             {
-                context.Scores.TryAdd(
-                    item.Item,
-                    item.Matches);
+                context.RequireList(
+                    scoredList.Group,
+                    scoredList.List,
+                    scoredList.ListIndex);
             }
-        }
 
-        foreach (var candidate in alwaysCandidates)
-        {
-            TryAddAndRegister(
-                candidate,
-                SelectionItemReason.RequiredAlways,
-                allowExceedingBudget: true);
-        }
-
-        var rejected = new HashSet<ExperienceListItem>(ItemReferenceComparer.Instance);
-        if (admissionPolicy.PrioritizeMinimums)
-        {
-            FillMinimums();
-        }
-
-        foreach (var scoredList in scoredLists.Where(
-                     static x => x.Group.Options.PreserveOneItemPerList))
-        {
-            var boost = appliedRecencyBoosts.GetValueOrDefault(scoredList.List);
-            var listCandidates = scoredList.Candidates(boost);
-            var best = ranker.BestCandidate(listCandidates, context.Added);
-
-            if (best is { } candidate)
+            if (HasNoCandidates())
             {
-                if (!TryAddAndRegister(candidate))
+                return;
+            }
+
+            ranker = new MmrRanker(
+                mmr,
+                candidates
+                    .Concat(alwaysCandidates)
+                    .Max(x => x.AdjustedPreMmrRelevance));
+
+            // Required items can bypass normal candidate filtering. Keep scores for
+            // every item so all content committed through a required closure is
+            // registered with MMR before subsequent candidates are ranked.
+            foreach (var scoredList in groupedLists)
+            {
+                foreach (var item in scoredList.Items)
                 {
-                    rejected.Add(candidate.Item);
+                    context.Scores.TryAdd(
+                        item.Item,
+                        item.Matches);
                 }
             }
-        }
 
-        while (context.HasRemainingBudget)
-        {
-            var next = ranker.BestCandidate(candidates, added: context.Added, rejected: rejected);
-            if (next is null)
+            foreach (var candidate in alwaysCandidates)
             {
-                break;
+                TryAddAndRegister(
+                    candidate,
+                    SelectionItemReason.RequiredAlways,
+                    allowExceedingBudget: true);
             }
 
-            if (ShouldStopForScore(next.Value))
+            var rejected = new HashSet<ExperienceListItem>(ItemReferenceComparer.Instance);
+            if (admissionPolicy.PrioritizeMinimums)
             {
-                break;
+                FillMinimums(rejected);
             }
 
-            if (!TryAddAndRegister(next.Value))
+            foreach (var scoredList in scoredLists.Where(
+                         static x => x.Group.Options.PreserveOneItemPerList))
             {
-                rejected.Add(next.Value.Item);
+                var boost = appliedRecencyBoosts.GetValueOrDefault(scoredList.List);
+                var listCandidates = scoredList.Candidates(boost);
+                var best = ranker.BestCandidate(listCandidates, context.Added);
+
+                if (best is { } candidate)
+                {
+                    if (!TryAddAndRegister(candidate))
+                    {
+                        rejected.Add(candidate.Item);
+                    }
+                }
+            }
+
+            while (context.HasRemainingBudget)
+            {
+                var next = ranker.BestCandidate(candidates, added: context.Added, rejected: rejected);
+                if (next is null)
+                {
+                    break;
+                }
+
+                if (ShouldStopForScore(next.Value))
+                {
+                    break;
+                }
+
+                if (!TryAddAndRegister(next.Value))
+                {
+                    rejected.Add(next.Value.Item);
+                }
+            }
+
+            if (!admissionPolicy.PrioritizeMinimums)
+            {
+                FillMinimums(rejected);
             }
         }
-
-        if (!admissionPolicy.PrioritizeMinimums)
-        {
-            FillMinimums();
-        }
-
-        return CompleteOutput();
 
         bool HasNoCandidates()
         {
@@ -683,7 +804,7 @@ internal static class ExperienceSelectionEngine
                 return false;
             }
 
-            var score = ranker.Score(candidate);
+            var score = ranker!.Score(candidate);
             if (score <= 0)
             {
                 return true;
@@ -709,11 +830,11 @@ internal static class ExperienceSelectionEngine
             return output;
         }
 
-        void FillMinimums()
+        void FillMinimums(HashSet<ExperienceListItem> rejected)
         {
             while (context.HasUnmetMinimum)
             {
-                var next = ranker.BestCandidate(
+                var next = ranker!.BestCandidate(
                     candidates.Where(context.IsBelowMinimum),
                     added: context.Added,
                     rejected: rejected);
@@ -742,7 +863,7 @@ internal static class ExperienceSelectionEngine
                 {
                     if (context.Scores.TryGetValue(added, out var matches))
                     {
-                        var breakdown = ranker.AddSelected(
+                        var breakdown = ranker!.AddSelected(
                             matches,
                             candidate.AppliedRecencyBoost);
                         context.ScoreBreakdowns[added] = breakdown;
@@ -1519,8 +1640,14 @@ internal static class ExperienceSelectionEngine
 
             if (HasExhaustedBudget(candidate, allowExceedingBudget))
             {
+                var outcome = ExperienceItemTraceOutcome.SectionBudgetExhausted;
+                if (candidate.Group.Options.ItemBudget <= 0)
+                {
+                    outcome = ExperienceItemTraceOutcome.ZeroItemBudget;
+                }
+
                 Rejections[candidate.Item] = new ItemRejectionRecord(
-                    Outcome: ExperienceItemTraceOutcome.SectionBudgetExhausted,
+                    Outcome: outcome,
                     Detail: null);
                 return false;
             }
@@ -1542,7 +1669,7 @@ internal static class ExperienceSelectionEngine
             {
                 Rejections[candidate.Item] = new ItemRejectionRecord(
                     Outcome: ExperienceItemTraceOutcome.ExclusionSetConflict,
-                    Detail: "Conflicts with an already-selected item in an exclusion set.");
+                    Detail: "Conflicts with an exclusion set (either an already-selected item or another item in the required dependency closure).");
                 return false;
             }
 
@@ -2236,6 +2363,23 @@ internal static class ExperienceSelectionEngine
                 Breakdown: null);
         }
 
+        MmrScoreBreakdown? breakdown = null;
+        if (ranker is not null)
+        {
+            if (!matches.IsEmpty)
+            {
+                breakdown = ranker.EvaluateBreakdown(matches, appliedRecencyBoost);
+            }
+        }
+
+        if (context.Rejections.TryGetValue(item, out var recorded))
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: recorded.Outcome,
+                Detail: recorded.Detail,
+                Breakdown: breakdown);
+        }
+
         if (matches.IsEmpty)
         {
             return new ItemExclusionEvaluation(
@@ -2258,20 +2402,6 @@ internal static class ExperienceSelectionEngine
                 Outcome: ExperienceItemTraceOutcome.ZeroItemBudget,
                 Detail: null,
                 Breakdown: null);
-        }
-
-        MmrScoreBreakdown? breakdown = null;
-        if (ranker is not null)
-        {
-            breakdown = ranker.EvaluateBreakdown(matches, appliedRecencyBoost);
-        }
-
-        if (context.Rejections.TryGetValue(item, out var recorded))
-        {
-            return new ItemExclusionEvaluation(
-                Outcome: recorded.Outcome,
-                Detail: recorded.Detail,
-                Breakdown: breakdown);
         }
 
         if (context.RemainingBudget(group.Key) <= 0)
