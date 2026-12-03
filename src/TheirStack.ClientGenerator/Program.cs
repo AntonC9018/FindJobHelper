@@ -69,7 +69,7 @@ public sealed class Logic
         var generator = new CSharpClientGenerator(document, settings);
         var code = generator.GenerateFile();
         var fileName = Path.Combine(outputDirectory, className + ".cs");
-        await File.WriteAllTextAsync(fileName, code, cancellationToken);
+        await File.WriteAllTextAsync(path: fileName, contents: code, cancellationToken);
     }
 }
 
@@ -110,7 +110,7 @@ sealed class OperationNameGenerator : IOperationNameGenerator
             var bparser = parser.BufferedView();
             if (!bparser.SkipUntilSequence(["_v"]).SkippedAny)
             {
-                throw new InvalidOperationException($"Name {parser} didn't parse");
+                throw OperationNameParseException.Unparsed(parser);
             }
             op = parser.PeekSpanUntilPosition(bparser.Position);
             parser.MoveTo(bparser.Position);
@@ -122,7 +122,7 @@ sealed class OperationNameGenerator : IOperationNameGenerator
             var result = parser.ConsumePositiveInt(length: 1);
             if (result.Status != ConsumeIntStatus.Ok)
             {
-                throw new InvalidOperationException($"Name {parser} didn't parse");
+                throw OperationNameParseException.Unparsed(parser);
             }
 
             version = (int) result.Value;
@@ -130,7 +130,7 @@ sealed class OperationNameGenerator : IOperationNameGenerator
 
         if (!parser.ConsumeExactString("_"))
         {
-            throw new InvalidOperationException($"Name {parser} didn't parse");
+            throw OperationNameParseException.Unparsed(parser);
         }
 
 
@@ -152,7 +152,7 @@ sealed class OperationNameGenerator : IOperationNameGenerator
 
                 if (parser.SkipToStartOfLastSegment(separator).IsEmptySegment)
                 {
-                    throw new InvalidOperationException($"Name {parser} didn't parse, last segment is empty");
+                    throw OperationNameParseException.EmptyLastSegment(parser);
                 }
             }
 
@@ -161,7 +161,7 @@ sealed class OperationNameGenerator : IOperationNameGenerator
             var lastResult = bparser.SkipToStartOfLastSegment("_");
             if (lastResult.IsEmptySegment || lastResult.IsEmpty)
             {
-                throw new InvalidOperationException($"Name {parser} didn't parse, no action");
+                throw OperationNameParseException.MissingAction(parser);
             }
 
             if (!isMoreThanOneSegment)
@@ -248,13 +248,13 @@ public static class OpenApiSchemaPatcher
     {
         foreach (var schemaPair in document.Components.Schemas)
         {
-            ReplaceInSchema(schemaPair.Key, schemaPair.Value, descriptionToMatch, newType, newFormat);
+            ReplaceInSchema(schemaName: schemaPair.Key, schemaPair.Value, descriptionToMatch: descriptionToMatch, newType, newFormat: newFormat);
         }
 
         // Optional: if schema definitions are in Definitions (NSwag pre-OAS3)
         foreach (var schemaPair in document.Definitions)
         {
-            ReplaceInSchema(schemaPair.Key, schemaPair.Value, descriptionToMatch, newType, newFormat);
+            ReplaceInSchema(schemaName: schemaPair.Key, schemaPair.Value, descriptionToMatch: descriptionToMatch, newType, newFormat: newFormat);
         }
     }
 
@@ -279,7 +279,8 @@ public static class OpenApiSchemaPatcher
             {
                 continue;
             }
-            Console.WriteLine($"Updated type of '{propName}' in schema '{schemaName}' to {newType} ({newFormat ?? "no format"})");
+            var formatLabel = newFormat ?? "no format";
+            Console.WriteLine($"Updated type of '{propName}' in schema '{schemaName}' to {newType} ({formatLabel})");
             prop.Type = newType;
             prop.Format = newFormat;
         }
@@ -410,10 +411,14 @@ public static class OpenApiSchemaPatcher
             {
                 return true;
             }
+            if (description.Contains(
+                    "'YYYY-MM-DD'",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
 
-            return description.Contains(
-                "'YYYY-MM-DD'",
-                StringComparison.OrdinalIgnoreCase);
+            return false;
         }
 
         bool IsDateTimeDescription(bool containsDateFormat)
@@ -426,8 +431,12 @@ public static class OpenApiSchemaPatcher
             {
                 return false;
             }
+            if (ContainsWordsInOrder("datetime"))
+            {
+                return true;
+            }
 
-            return ContainsWordsInOrder("datetime");
+            return false;
         }
 
         bool IsDateDescription(bool containsDateFormat)
@@ -440,8 +449,12 @@ public static class OpenApiSchemaPatcher
             {
                 return false;
             }
+            if (ContainsWordsInOrder("date"))
+            {
+                return true;
+            }
 
-            return ContainsWordsInOrder("date");
+            return false;
         }
 
         bool IsBooleanDescription()
@@ -619,5 +632,57 @@ public static class OpenApiSchemaPatcher
             return;
         }
 
+    }
+}
+
+public sealed class OperationNameParseException : InvalidOperationException
+{
+    private OperationNameParseException(
+        string operationId,
+        string remainingInput,
+        string? detail = null)
+        : base(FormatMessage(remainingInput: remainingInput, detail: detail))
+    {
+        OperationId = operationId;
+        RemainingInput = remainingInput;
+    }
+
+    public string OperationId { get; }
+
+    public string RemainingInput { get; }
+
+    public static OperationNameParseException Unparsed(Parser parser)
+    {
+        return new OperationNameParseException(
+            operationId: parser.Source,
+            remainingInput: parser.ToString());
+    }
+
+    public static OperationNameParseException EmptyLastSegment(Parser parser)
+    {
+        return new OperationNameParseException(
+            operationId: parser.Source,
+            remainingInput: parser.ToString(),
+            detail: "last segment is empty");
+    }
+
+    public static OperationNameParseException MissingAction(Parser parser)
+    {
+        return new OperationNameParseException(
+            operationId: parser.Source,
+            remainingInput: parser.ToString(),
+            detail: "no action");
+    }
+
+    private static string FormatMessage(
+        string remainingInput,
+        string? detail)
+    {
+        if (detail is null)
+        {
+            return $"Name {remainingInput} didn't parse";
+        }
+
+        return $"Name {remainingInput} didn't parse, {detail}";
     }
 }

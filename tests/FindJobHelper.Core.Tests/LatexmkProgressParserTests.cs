@@ -16,8 +16,8 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine("Output written on main.xdv (1 page, 456 bytes).");
         parser.ParseLine("Run number 1 of rule 'xdvipdfmx'");
 
-        Assert.Equal(2, parser.StartedXeLatexPassCount);
-        Assert.Equal(1, parser.StartedPdfConversionPassCount);
+        Assert.Equal(expected: 2, actual: parser.StartedXeLatexPassCount);
+        Assert.Equal(expected: 1, actual: parser.StartedPdfConversionPassCount);
         Assert.Contains(
             progress.Reports,
             static report => HasProgress(report, completedWorkUnits: 1));
@@ -35,12 +35,17 @@ public sealed class LatexmkProgressParserTests
                 return false;
             }
 
-            return report.TotalWorkUnits == 3;
+            if (report.TotalWorkUnits != 3)
+            {
+                return false;
+            }
+
+            return true;
         }
 
         parser.CompleteConversionAndValidation();
 
-        Assert.Equal(new ProgressReport(3, 3, "Rendering PDF"), progress.Last);
+        Assert.Equal(expected: new ProgressReport(CompletedWorkUnits: 3, TotalWorkUnits: 3, "Rendering PDF"), actual: progress.Last);
     }
 
     [Fact]
@@ -54,28 +59,28 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine("Output written on main.xdv");
 
         parser.ParseLine("Run number 3 of rule 'xelatex'");
-        Assert.Equal(2, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 2, actual: progress.Last.CompletedWorkUnits);
         Assert.Equal(
-            "Rendering PDF — taking longer than expected: " +
+            expected: "Rendering PDF — taking longer than expected: " +
             "XeLaTeX pass 3; expected 2",
-            progress.Last.Detail);
+            actual: progress.Last.Detail);
         parser.ParseLine("Output written on main.xdv");
-        Assert.Equal(2, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 2, actual: progress.Last.CompletedWorkUnits);
 
         parser.ParseLine("Run number 2 of rule 'xdvipdfmx'");
-        Assert.Equal(2, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 2, actual: progress.Last.CompletedWorkUnits);
         Assert.Equal(
-            "Rendering PDF — taking longer than expected: " +
+            expected: "Rendering PDF — taking longer than expected: " +
             "xdvipdfmx pass 2; expected 1",
-            progress.Last.Detail);
+            actual: progress.Last.Detail);
 
         parser.CompleteConversionAndValidation();
 
-        Assert.Equal(3, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 3, actual: progress.Last.CompletedWorkUnits);
         Assert.Equal(
-            "Rendering PDF — taking longer than expected: " +
+            expected: "Rendering PDF — taking longer than expected: " +
             "xdvipdfmx pass 2; expected 1",
-            progress.Last.Detail);
+            actual: progress.Last.Detail);
     }
 
     [Fact]
@@ -90,9 +95,9 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine("Output written on main.xdv");
 
         Assert.Single(progress.Reports);
-        Assert.Equal(0, progress.Last.CompletedWorkUnits);
-        Assert.Equal(0, parser.StartedXeLatexPassCount);
-        Assert.Equal(0, parser.StartedPdfConversionPassCount);
+        Assert.Equal(expected: 0, actual: progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 0, actual: parser.StartedXeLatexPassCount);
+        Assert.Equal(expected: 0, actual: parser.StartedPdfConversionPassCount);
     }
 
     [Fact]
@@ -105,8 +110,8 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine("Run number 2 of rule 'xelatex'");
         parser.ParseLine("! Undefined control sequence.");
 
-        Assert.Equal(1, progress.Last.CompletedWorkUnits);
-        Assert.Equal(3, progress.Last.TotalWorkUnits);
+        Assert.Equal(expected: 1, actual: progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 3, actual: progress.Last.TotalWorkUnits);
     }
 
     [Fact]
@@ -120,19 +125,19 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine(MarkerLine(
             LatexProgressMarkerEvent.Started,
             bulletNumber: 1));
-        Assert.Equal(0, progress.Last.CompletedWorkUnits);
-        Assert.Equal(7, progress.Last.TotalWorkUnits);
+        Assert.Equal(expected: 0, actual: progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 7, actual: progress.Last.TotalWorkUnits);
         Assert.Equal(
-            "Rendering PDF — XeLaTeX 1/2 — Work Experience / Example — " +
+            expected: "Rendering PDF — XeLaTeX 1/2 — Work Experience / Example — " +
             "bullet 1/2 (1/2 overall)",
-            progress.Last.Detail);
+            actual: progress.Last.Detail);
 
         var firstCompletion = MarkerLine(
             LatexProgressMarkerEvent.Completed,
             bulletNumber: 1);
         parser.ParseLine(firstCompletion);
         parser.ParseLine(firstCompletion);
-        Assert.Equal(1, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 1, actual: progress.Last.CompletedWorkUnits);
 
         parser.ParseLine(MarkerLine(
             LatexProgressMarkerEvent.Started,
@@ -140,23 +145,23 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine(MarkerLine(
             LatexProgressMarkerEvent.Completed,
             bulletNumber: 2));
-        Assert.Equal(2, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 2, actual: progress.Last.CompletedWorkUnits);
         parser.ParseLine("Output written on main.xdv");
-        Assert.Equal(3, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 3, actual: progress.Last.CompletedWorkUnits);
 
         parser.ParseLine("Run number 2 of rule 'xelatex'");
         parser.ParseLine(firstCompletion);
-        Assert.Equal(4, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 4, actual: progress.Last.CompletedWorkUnits);
         parser.ParseLine(MarkerLine(
             LatexProgressMarkerEvent.Completed,
             bulletNumber: 2));
-        Assert.Equal(5, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 5, actual: progress.Last.CompletedWorkUnits);
         parser.ParseLine("Output written on main.xdv");
-        Assert.Equal(6, progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 6, actual: progress.Last.CompletedWorkUnits);
 
         parser.ParseLine("Run number 1 of rule 'xdvipdfmx'");
         parser.CompleteConversionAndValidation();
-        Assert.Equal(new ProgressReport(7, 7, "Rendering PDF"), progress.Last);
+        Assert.Equal(expected: new ProgressReport(CompletedWorkUnits: 7, TotalWorkUnits: 7, "Rendering PDF"), actual: progress.Last);
     }
 
     [Fact]
@@ -170,8 +175,8 @@ public sealed class LatexmkProgressParserTests
         parser.ParseLine("Run number 1 of rule 'xelatex'");
         parser.ParseLine("Output written on main.xdv");
 
-        Assert.Equal(3, progress.Last.CompletedWorkUnits);
-        Assert.Equal(7, progress.Last.TotalWorkUnits);
+        Assert.Equal(expected: 3, actual: progress.Last.CompletedWorkUnits);
+        Assert.Equal(expected: 7, actual: progress.Last.TotalWorkUnits);
     }
 
     private static LatexRenderProgressPlan CreateTwoBulletPlan()
@@ -181,18 +186,18 @@ public sealed class LatexmkProgressParserTests
                 new(
                     LatexProgressMarkerCategory.RenderBullet,
                     1),
-                "Work Experience",
-                "Example",
-                1,
-                2),
+                Section: "Work Experience",
+                ExperienceTitle: "Example",
+                ItemNumber: 1,
+                ItemCount: 2),
             new(
                 new(
                     LatexProgressMarkerCategory.RenderBullet,
                     2),
-                "Work Experience",
-                "Example",
-                2,
-                2),
+                Section: "Work Experience",
+                ExperienceTitle: "Example",
+                ItemNumber: 2,
+                ItemCount: 2),
         ]);
     }
 

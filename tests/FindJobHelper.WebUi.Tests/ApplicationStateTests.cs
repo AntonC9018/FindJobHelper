@@ -19,7 +19,7 @@ public sealed class ApplicationStateTests
         var parsed = ApplicationStateExtensions.TryParseWireName(value, out var state);
 
         Assert.True(parsed);
-        Assert.Equal(expected, state);
+        Assert.Equal(expected: expected, actual: state);
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed class ApplicationStateTests
         var parsed = ApplicationStateExtensions.TryParseWireName("ghosted", out var state);
 
         Assert.False(parsed);
-        Assert.Equal(ApplicationState.Added, state);
+        Assert.Equal(expected: ApplicationState.Added, actual: state);
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class ApplicationStateTests
             var parsed = ApplicationStateExtensions.TryParseWireName(wireName, out var state);
 
             Assert.True(parsed);
-            Assert.Equal(wireName, state.ToWireName());
+            Assert.Equal(expected: wireName, actual: state.ToWireName());
         }
     }
 
@@ -52,7 +52,7 @@ public sealed class ApplicationStateTests
     {
         var (state, note) = ApplicationStateExtensions.DeriveFromStatus(raw);
 
-        Assert.Equal(ApplicationState.Closed, state);
+        Assert.Equal(expected: ApplicationState.Closed, actual: state);
         Assert.Null(note);
     }
 
@@ -64,8 +64,8 @@ public sealed class ApplicationStateTests
     {
         var (state, note) = ApplicationStateExtensions.DeriveFromStatus(raw);
 
-        Assert.Equal(ApplicationState.NotApplicable, state);
-        Assert.Equal(raw, note);
+        Assert.Equal(expected: ApplicationState.NotApplicable, actual: state);
+        Assert.Equal(expected: raw, actual: note);
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public sealed class ApplicationStateTests
     {
         var (state, _) = ApplicationStateExtensions.DeriveFromStatus(raw);
 
-        Assert.Equal(expected, state);
+        Assert.Equal(expected: expected, actual: state);
     }
 
     [Theory]
@@ -89,7 +89,7 @@ public sealed class ApplicationStateTests
             raw: "n/a",
             note: note);
 
-        Assert.Equal(ApplicationState.Closed, state);
+        Assert.Equal(expected: ApplicationState.Closed, actual: state);
         Assert.Null(promotedNote);
     }
 
@@ -100,7 +100,7 @@ public sealed class ApplicationStateTests
             raw: "n/a",
             note: "rejected");
 
-        Assert.Equal(ApplicationState.Rejection, state);
+        Assert.Equal(expected: ApplicationState.Rejection, actual: state);
         Assert.Null(promotedNote);
     }
 
@@ -111,8 +111,8 @@ public sealed class ApplicationStateTests
             raw: "n/a",
             note: "drugs");
 
-        Assert.Equal(ApplicationState.NotApplicable, state);
-        Assert.Equal("drugs", note);
+        Assert.Equal(expected: ApplicationState.NotApplicable, actual: state);
+        Assert.Equal(expected: "drugs", actual: note);
     }
 
     [Theory]
@@ -129,11 +129,12 @@ public sealed class ApplicationStateTests
             }
             """;
 
-        var parsed = ApplicationMetadata.TryParse(json, out var metadata, out var error);
+        var parsed = ApplicationMetadata.TryParse(json: json, out var metadata, error: out var error);
 
         Assert.Null(error);
         Assert.NotNull(metadata);
-        Assert.Equal(note == "closed" ? "closed" : "rejection", metadata.State);
+        var expectedState = note == "closed" ? "closed" : "rejection";
+        Assert.Equal(expected: expectedState, actual: metadata.State);
         Assert.Null(metadata.StateNote);
     }
 
@@ -149,12 +150,12 @@ public sealed class ApplicationStateTests
             }
             """;
 
-        var parsed = ApplicationMetadata.TryParse(json, out var metadata, out var error);
+        var parsed = ApplicationMetadata.TryParse(json: json, out var metadata, error: out var error);
 
         Assert.Null(error);
         Assert.NotNull(metadata);
-        Assert.Equal("n/a", metadata.State);
-        Assert.Equal("US", metadata.StateNote);
+        Assert.Equal(expected: "n/a", actual: metadata.State);
+        Assert.Equal(expected: "US", actual: metadata.StateNote);
     }
 
     [Fact]
@@ -164,9 +165,9 @@ public sealed class ApplicationStateTests
             { "title": "Engineer", "company": "Example", "state": "sent" }
             """;
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "interview", note: null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "interview", note: null);
 
-        Assert.Contains("\"state\": \"interview\"", patched, StringComparison.Ordinal);
-        Assert.Contains("\"status\": \"interview\"", patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "\"state\": \"interview\"", actualString: patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "\"status\": \"interview\"", actualString: patched, StringComparison.Ordinal);
     }
 }

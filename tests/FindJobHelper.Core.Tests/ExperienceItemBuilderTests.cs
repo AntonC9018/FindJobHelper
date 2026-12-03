@@ -20,16 +20,23 @@ public sealed class ExperienceItemBuilderTests
     {
         var databaseBuilder = new ExperienceDatabaseBuilder();
         var place = databaseBuilder.Place("test");
-        var exception = Assert.Throws<InvalidOperationException>(() => databaseBuilder.Job(experience =>
+        var exception = Assert.Throws<InvalidOperationException>(BuildJobWithDuplicateExclusion);
+
+        Assert.Contains(expectedSubstring: "duplicate", actualString: exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        void BuildJobWithDuplicateExclusion()
+        {
+            databaseBuilder.Job(ConfigureJob);
+        }
+
+        void ConfigureJob(ExperienceListBuilder experience)
         {
             experience.Title("job");
             experience.Place(place);
-            experience.DateRange(DateRange.Completed(new(2024), new(2025)));
+            experience.DateRange(CompletedRange(startYear: 2024, endYear: 2025));
             var item = experience.Item(x => x.Text($"item"));
             experience.DoNotIncludeTogether([item, item]);
-        }));
-
-        Assert.Contains("duplicate", exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]
@@ -44,7 +51,7 @@ public sealed class ExperienceItemBuilderTests
         {
             experience.Title("job");
             experience.Place(place);
-            experience.DateRange(DateRange.Completed(new(2024), new(2025)));
+            experience.DateRange(CompletedRange(startYear: 2024, endYear: 2025));
 
             firstTeaching = experience.Group("teaching");
             automation = experience.Group("automation");
@@ -55,16 +62,17 @@ public sealed class ExperienceItemBuilderTests
             experience.Item(x => x.Text($"ungrouped"));
         });
 
-        Assert.Same(firstTeaching, secondTeaching);
-        Assert.NotSame(firstTeaching, automation);
+        Assert.Same(expected: firstTeaching, actual: secondTeaching);
+        Assert.NotSame(expected: firstTeaching, actual: automation);
         var list = Assert.Single(databaseBuilder.Build().Experiences);
         Assert.Equal(
-            ["teaching one", "automation", "teaching two", "ungrouped"],
-            list.Items.Select(item => item.Text.ToString()));
-        Assert.Equal(["teaching", "automation"], list.ItemGroups.Select(group => group.Id));
-        Assert.Same(list.Items[0], list.ItemGroups[0].Items[0]);
-        Assert.Same(list.Items[2], list.ItemGroups[0].Items[1]);
-        Assert.Same(list.Items[1], Assert.Single(list.ItemGroups[1].Items));
+            expected: ["teaching one", "automation", "teaching two", "ungrouped"],
+            actual: list.Items.Select(item => item.Text.ToString()));
+        Assert.Equal(expected: ["teaching", "automation"], actual: list.ItemGroups.Select(group => group.Id));
+        Assert.Same(expected: list.Items[0], actual: list.ItemGroups[0].Items[0]);
+        Assert.Same(expected: list.Items[2], actual: list.ItemGroups[0].Items[1]);
+        var automationItem = Assert.Single(list.ItemGroups[1].Items);
+        Assert.Same(expected: list.Items[1], actual: automationItem);
     }
 
     [Theory]
@@ -75,13 +83,20 @@ public sealed class ExperienceItemBuilderTests
     {
         var databaseBuilder = new ExperienceDatabaseBuilder();
         var place = databaseBuilder.Place("test");
-        Assert.Throws<ArgumentException>(() => databaseBuilder.Job(experience =>
+        Assert.Throws<ArgumentException>(BuildJobWithInvalidGroupId);
+
+        void BuildJobWithInvalidGroupId()
+        {
+            databaseBuilder.Job(ConfigureJob);
+        }
+
+        void ConfigureJob(ExperienceListBuilder experience)
         {
             experience.Title("job");
             experience.Place(place);
-            experience.DateRange(DateRange.Completed(new(2024), new(2025)));
+            experience.DateRange(CompletedRange(startYear: 2024, endYear: 2025));
             experience.Group(id!);
-        }));
+        }
     }
 
     [Fact]
@@ -89,17 +104,23 @@ public sealed class ExperienceItemBuilderTests
     {
         var databaseBuilder = new ExperienceDatabaseBuilder();
         var place = databaseBuilder.Place("test");
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            databaseBuilder.Job(experience =>
-            {
-                experience.Title("job");
-                experience.Place(place);
-                experience.DateRange(DateRange.Completed(new(2024), new(2025)));
-                experience.Group("empty");
-            }));
+        var exception = Assert.Throws<InvalidExperienceListConfigurationException>(BuildJobWithEmptyGroup);
 
-        Assert.Contains("empty", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("at least one", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "empty", actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "at least one", actualString: exception.Message, StringComparison.Ordinal);
+
+        void BuildJobWithEmptyGroup()
+        {
+            databaseBuilder.Job(ConfigureJob);
+        }
+
+        void ConfigureJob(ExperienceListBuilder experience)
+        {
+            experience.Title("job");
+            experience.Place(place);
+            experience.DateRange(CompletedRange(startYear: 2024, endYear: 2025));
+            experience.Group("empty");
+        }
     }
 
     [Fact]
@@ -111,19 +132,27 @@ public sealed class ExperienceItemBuilderTests
         {
             experience.Title("job");
             experience.Place(place);
-            experience.DateRange(DateRange.Completed(new(2024), new(2025)));
+            experience.DateRange(CompletedRange(startYear: 2024, endYear: 2025));
 
             var intro = experience.Item(x => x.Text($"intro"));
-            experience.Item(x =>
+            experience.Item(
+                x =>
             {
                 x.Text($"conditional");
-                x.Required().BeforeAny().Required().BeforeAny();
+                x.Required()
+                        .BeforeAny()
+                        .Required()
+                        .BeforeAny();
                 x.Order.After(intro);
             });
-            experience.Item(x =>
+            experience.Item(
+                x =>
             {
                 x.Text($"always");
-                x.Required().Always().Required().Always();
+                x.Required()
+                        .Always()
+                        .Required()
+                        .Always();
             });
         });
 
@@ -131,10 +160,10 @@ public sealed class ExperienceItemBuilderTests
         var conditional = items[1];
         var always = items[2];
 
-        Assert.Equal(ItemRequirement.IfAny, conditional.Required);
-        Assert.Equal(ItemMove.ToFront, conditional.Order.Move);
-        Assert.Same(items[0], Assert.Single(conditional.Order.After));
-        Assert.Equal(ItemRequirement.Always, always.Required);
+        Assert.Equal(expected: ItemRequirement.IfAny, actual: conditional.Required);
+        Assert.Equal(expected: ItemMove.ToFront, actual: conditional.Order.Move);
+        Assert.Same(expected: items[0], actual: Assert.Single(conditional.Order.After));
+        Assert.Equal(expected: ItemRequirement.Always, actual: always.Required);
     }
 
     [Fact]
@@ -143,10 +172,10 @@ public sealed class ExperienceItemBuilderTests
         var item = new ExperienceItemBuilder();
         var other = new ExperienceItemBuilder();
 
-        Assert.Same(item, item.Required().IfAny());
-        Assert.Same(item, item.Required().BeforeAny());
-        Assert.Same(item.Order, item.Order.After(other));
-        Assert.Same(item.Order, item.Order.Move().ToFront());
+        Assert.Same(expected: item, actual: item.Required().IfAny());
+        Assert.Same(expected: item, actual: item.Required().BeforeAny());
+        Assert.Same(expected: item.Order, actual: item.Order.After(other));
+        Assert.Same(expected: item.Order, actual: item.Order.Move().ToFront());
     }
 
     [Theory]
@@ -159,12 +188,12 @@ public sealed class ExperienceItemBuilderTests
         var item = new ExperienceItemBuilder();
         Configure(item, first);
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
+        var exception = Assert.Throws<ConflictingExperienceRequirementException>(() =>
             Configure(item, second));
 
-        Assert.Contains(first.ToString(), exception.Message, StringComparison.Ordinal);
-        Assert.Contains(second.ToString(), exception.Message, StringComparison.Ordinal);
-        Assert.Contains("cannot", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedSubstring: first.ToString(), actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: second.ToString(), actualString: exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "cannot", actualString: exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void Configure(
@@ -179,5 +208,12 @@ public sealed class ExperienceItemBuilderTests
         {
             item.Required().Always();
         }
+    }
+
+    private static DateRange CompletedRange(int startYear, int endYear)
+    {
+        var startDate = new OptionalDateParts(startYear);
+        var endDate = new OptionalDateParts(endYear);
+        return DateRange.Completed(start: startDate, end: endDate);
     }
 }

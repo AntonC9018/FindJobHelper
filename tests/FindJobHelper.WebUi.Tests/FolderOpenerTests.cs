@@ -17,10 +17,10 @@ public sealed class FolderOpenerTests
         opener.OpenFolder(@"C:\data\208_middle_java_developer_peratera");
 
         var launch = Assert.Single(started);
-        Assert.Equal("explorer.exe", launch.FileName);
+        Assert.Equal(expected: "explorer.exe", actual: launch.FileName);
         Assert.Equal(
-            @"C:\data\208_middle_java_developer_peratera",
-            Assert.Single(launch.ArgumentList));
+            expected: @"C:\data\208_middle_java_developer_peratera",
+            actual: Assert.Single(launch.ArgumentList));
         Assert.True(launch.UseShellExecute);
     }
 
@@ -35,10 +35,10 @@ public sealed class FolderOpenerTests
         opener.OpenFolder("/Users/anton/data/208_middle_java_developer_peratera");
 
         var launch = Assert.Single(started);
-        Assert.Equal("open", launch.FileName);
+        Assert.Equal(expected: "open", actual: launch.FileName);
         Assert.Equal(
-            "/Users/anton/data/208_middle_java_developer_peratera",
-            Assert.Single(launch.ArgumentList));
+            expected: "/Users/anton/data/208_middle_java_developer_peratera",
+            actual: Assert.Single(launch.ArgumentList));
         Assert.False(launch.UseShellExecute);
     }
 
@@ -49,16 +49,19 @@ public sealed class FolderOpenerTests
         var opener = new FolderOpener(
             DesktopEnvironment.Wsl,
             startProcess: info => Record(started, info),
-            resolveWindowsPath: folder => @"\\wsl.localhost\Ubuntu"
-                + folder.Replace('/', '\\'));
+            resolveWindowsPath: folder =>
+            {
+                var windowsRelative = folder.Replace(oldChar: '/', newChar: '\\');
+                return $@"\\wsl.localhost\Ubuntu{windowsRelative}";
+            });
 
         opener.OpenFolder("/home/anton/coding/cvs/FindJobWorkspace-webui/data/208");
 
         var launch = Assert.Single(started);
-        Assert.Equal("explorer.exe", launch.FileName);
+        Assert.Equal(expected: "explorer.exe", actual: launch.FileName);
         Assert.Equal(
-            @"\\wsl.localhost\Ubuntu\home\anton\coding\cvs\FindJobWorkspace-webui\data\208",
-            Assert.Single(launch.ArgumentList));
+            expected: @"\\wsl.localhost\Ubuntu\home\anton\coding\cvs\FindJobWorkspace-webui\data\208",
+            actual: Assert.Single(launch.ArgumentList));
         Assert.False(launch.UseShellExecute);
     }
 
@@ -74,8 +77,8 @@ public sealed class FolderOpenerTests
         opener.OpenFolder("/home/anton/data/208");
 
         var launch = Assert.Single(started);
-        Assert.Equal("xdg-open", launch.FileName);
-        Assert.Equal("/home/anton/data/208", Assert.Single(launch.ArgumentList));
+        Assert.Equal(expected: "xdg-open", actual: launch.FileName);
+        Assert.Equal(expected: "/home/anton/data/208", actual: Assert.Single(launch.ArgumentList));
         Assert.False(launch.UseShellExecute);
     }
 
@@ -90,8 +93,8 @@ public sealed class FolderOpenerTests
         opener.OpenFolder("/home/anton/data/208");
 
         var launch = Assert.Single(started);
-        Assert.Equal("xdg-open", launch.FileName);
-        Assert.Equal("/home/anton/data/208", Assert.Single(launch.ArgumentList));
+        Assert.Equal(expected: "xdg-open", actual: launch.FileName);
+        Assert.Equal(expected: "/home/anton/data/208", actual: Assert.Single(launch.ArgumentList));
     }
 
     [Fact]
@@ -116,9 +119,9 @@ public sealed class FolderOpenerTests
 
         opener.OpenFolder("/tmp");
 
-        Assert.Equal(2, started.Count);
-        Assert.Equal("explorer.exe", started[0].FileName);
-        Assert.Equal("xdg-open", started[1].FileName);
+        Assert.Equal(expected: 2, actual: started.Count);
+        Assert.Equal(expected: "explorer.exe", actual: started[0].FileName);
+        Assert.Equal(expected: "xdg-open", actual: started[1].FileName);
     }
 
     [Fact]
@@ -138,11 +141,11 @@ public sealed class FolderOpenerTests
             },
             resolveWindowsPath: _ => @"\\wsl.localhost\Ubuntu\tmp");
 
-        var failure = Assert.Throws<InvalidOperationException>(() => opener.OpenFolder("/tmp"));
+        var failure = Assert.Throws<FolderOpenException>(() => opener.OpenFolder("/tmp"));
 
-        Assert.Contains("wsl --shutdown", failure.Message, StringComparison.Ordinal);
-        Assert.Contains(explorerFailure, failure.Message, StringComparison.Ordinal);
-        Assert.Contains("no xdg-open", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "wsl --shutdown", actualString: failure.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: explorerFailure, actualString: failure.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "no xdg-open", actualString: failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -169,12 +172,12 @@ public sealed class FolderOpenerTests
             },
             resolveWindowsPath: _ => @"\\wsl.localhost\Ubuntu\tmp");
 
-        var failure = Assert.Throws<InvalidOperationException>(() => opener.OpenFolder("/tmp"));
+        var failure = Assert.Throws<FolderOpenException>(() => opener.OpenFolder("/tmp"));
 
-        Assert.Equal(2, started.Count);
-        Assert.Contains("wsl --shutdown", failure.Message, StringComparison.Ordinal);
-        Assert.Contains(explorerFailure, failure.Message, StringComparison.Ordinal);
-        Assert.Contains("exit code 3", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(expected: 2, actual: started.Count);
+        Assert.Contains(expectedSubstring: "wsl --shutdown", actualString: failure.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: explorerFailure, actualString: failure.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "exit code 3", actualString: failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -189,11 +192,13 @@ public sealed class FolderOpenerTests
             DesktopEnvironment.Linux,
             startProcess: _ => StartExitProcess(3));
 
-        var failure = Assert.Throws<InvalidOperationException>(() => opener.OpenFolder("/tmp"));
+        var failure = Assert.Throws<FolderOpenException>(() => opener.OpenFolder("/tmp"));
 
-        Assert.Contains("xdg-open", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("exit code 3", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("wsl --shutdown", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(expected: 3, actual: failure.ExitCode);
+        Assert.Equal(expected: "/tmp", actual: failure.TargetPath);
+        Assert.Contains(expectedSubstring: "xdg-open", actualString: failure.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "exit code 3", actualString: failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "wsl --shutdown", actualString: failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -225,9 +230,9 @@ public sealed class FolderOpenerTests
 
         opener.OpenFolder("/tmp");
 
-        Assert.Equal(2, started.Count);
-        Assert.Equal("explorer.exe", started[0].FileName);
-        Assert.Equal("xdg-open", started[1].FileName);
+        Assert.Equal(expected: 2, actual: started.Count);
+        Assert.Equal(expected: "explorer.exe", actual: started[0].FileName);
+        Assert.Equal(expected: "xdg-open", actual: started[1].FileName);
     }
 
     [Fact]
@@ -250,9 +255,9 @@ public sealed class FolderOpenerTests
 
         opener.OpenFolder("/tmp");
 
-        Assert.Equal(2, started.Count);
-        Assert.Equal("explorer.exe", started[0].FileName);
-        Assert.Equal("xdg-open", started[1].FileName);
+        Assert.Equal(expected: 2, actual: started.Count);
+        Assert.Equal(expected: "explorer.exe", actual: started[0].FileName);
+        Assert.Equal(expected: "xdg-open", actual: started[1].FileName);
     }
 
     [Theory]
@@ -267,7 +272,7 @@ public sealed class FolderOpenerTests
         string[] newestFirstCandidates,
         string? expected)
     {
-        Assert.Equal(expected, FolderOpener.PickInteropReplacement(current, newestFirstCandidates));
+        Assert.Equal(expected: expected, actual: FolderOpener.PickInteropReplacement(current, newestFirstCandidates));
     }
 
     [Fact]
@@ -309,8 +314,8 @@ public sealed class FolderOpenerTests
         var converted = opener.TryConvertToWindowsPath("/tmp");
 
         Assert.NotNull(converted);
-        Assert.StartsWith(@"\\", converted, StringComparison.Ordinal);
-        Assert.EndsWith("tmp", converted, StringComparison.Ordinal);
+        Assert.StartsWith(expectedStartString: @"\\", actualString: converted, StringComparison.Ordinal);
+        Assert.EndsWith(expectedEndString: "tmp", actualString: converted, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -325,7 +330,7 @@ public sealed class FolderOpenerTests
         string? firstOutputLine,
         string? expected)
     {
-        Assert.Equal(expected, FolderOpener.ParseWslPathOutput(exitCode, firstOutputLine));
+        Assert.Equal(expected: expected, actual: FolderOpener.ParseWslPathOutput(exitCode, firstOutputLine));
     }
 
     private static Process? Record(List<ProcessStartInfo> started, ProcessStartInfo info)

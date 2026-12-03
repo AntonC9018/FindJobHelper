@@ -7,20 +7,24 @@ public sealed class LatexFontOptionsTests
     [Fact]
     public void Default_UsesExpectedFontFamilies()
     {
+        var mainFamily = new LatexFontFamilyName("Liberation Serif");
+        var sansFamily = new LatexFontFamilyName("Liberation Sans");
+        var monospaceFamily = new LatexFontFamilyName("Liberation Mono");
         var families = new LatexFontRoleArray<LatexFontFamilyName>(
-            main: new("Liberation Serif"),
-            sans: new("Liberation Sans"),
-            monospace: new("Liberation Mono"));
+            main: mainFamily,
+            sans: sansFamily,
+            monospace: monospaceFamily);
+        var monospaceScale = new LatexFontScale(0.92);
         var scales = new LatexFontRoleArray<LatexFontScale?>(
             main: null,
             sans: null,
-            monospace: new(0.92));
+            monospace: monospaceScale);
 
         Assert.Equal(
-            new LatexFontOptions(
+            expected: new LatexFontOptions(
                 families: families,
                 scales: scales),
-            LatexFontOptions.Default);
+            actual: LatexFontOptions.Default);
     }
 
     [Theory]
@@ -32,7 +36,7 @@ public sealed class LatexFontOptionsTests
     {
         var scale = new LatexFontScale(value);
 
-        Assert.Equal(value, scale.Value);
+        Assert.Equal(expected: value, actual: scale.Value);
     }
 
     [Theory]
@@ -49,18 +53,22 @@ public sealed class LatexFontOptionsTests
     [Fact]
     public void FontScale_FormatsWithInvariantDecimalNotation()
     {
-        Assert.Equal("0.92", new LatexFontScale(0.92).ToString());
+        var scale = new LatexFontScale(0.92);
+        Assert.Equal(expected: "0.92", actual: scale.ToString());
     }
 
     [Fact]
     public void ConfigurationRenderer_AppliesOnlyConfiguredScales()
     {
+        var mainScale = new LatexFontScale(1.1);
+        var monospaceScale = new LatexFontScale(0.875);
+        var scales = new LatexFontRoleArray<LatexFontScale?>(
+            main: mainScale,
+            sans: null,
+            monospace: monospaceScale);
         var options = new LatexFontOptions(
             families: LatexFontOptions.Default.Families,
-            scales: new(
-                main: new(1.1),
-                sans: null,
-                monospace: new(0.875)));
+            scales: scales);
 
         var lines = LatexFontConfigurationRenderer.Render(options).Split('\n');
         string[] expectedLines =
@@ -70,7 +78,7 @@ public sealed class LatexFontOptionsTests
             @"\setmonofont[Scale=0.875]{Liberation Mono}",
         ];
 
-        Assert.Equal(expectedLines, lines);
+        Assert.Equal(expected: expectedLines, actual: lines);
     }
 
     [Theory]
@@ -82,7 +90,7 @@ public sealed class LatexFontOptionsTests
     public void Constructor_AcceptsFontFamilyNames(string value)
     {
         var familyName = new LatexFontFamilyName(value);
-        Assert.Equal(value, familyName.Value);
+        Assert.Equal(expected: value, actual: familyName.Value);
     }
 
     [Theory]
@@ -132,7 +140,7 @@ public sealed class LatexFontOptionsTests
     public void RoleArray_IndexerRejectsUnknownRole()
     {
         var families = LatexFontOptions.Default.Families;
-        Assert.Throws<ArgumentOutOfRangeException>(() => families[(LatexFontRole)123]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => families[(LatexFontRole) 123]);
     }
 
     [Fact]
@@ -142,9 +150,9 @@ public sealed class LatexFontOptionsTests
 
         var mapped = values.Map(static value => value.ToString());
 
-        Assert.Equal("1", mapped.Main);
-        Assert.Equal("2", mapped.Sans);
-        Assert.Equal("3", mapped.Monospace);
+        Assert.Equal(expected: "1", actual: mapped.Main);
+        Assert.Equal(expected: "2", actual: mapped.Sans);
+        Assert.Equal(expected: "3", actual: mapped.Monospace);
     }
 
     [Fact]
@@ -157,8 +165,8 @@ public sealed class LatexFontOptionsTests
             return role;
         });
 
-        Assert.Equal(LatexFontRoles.All, visited.ToArray());
-        Assert.Equal(LatexFontRoles.All, values.ToArray());
+        Assert.Equal(expected: LatexFontRoles.All, actual: visited.ToArray());
+        Assert.Equal(expected: LatexFontRoles.All, actual: values.ToArray());
     }
 
     [Fact]
@@ -166,6 +174,6 @@ public sealed class LatexFontOptionsTests
     {
         var values = new LatexFontRoleArray<int>(main: 1, sans: 2, monospace: 3);
 
-        Assert.Equal([1, 2, 3], values);
+        Assert.Equal(expected: [1, 2, 3], actual: values);
     }
 }

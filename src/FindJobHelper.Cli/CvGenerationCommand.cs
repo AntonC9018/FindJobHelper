@@ -13,7 +13,9 @@ public sealed class CvGenerationCommand
         [Option("master", Description = "Print the master CV configuration example.")]
         bool master = false)
     {
-        Console.Write(File.ReadAllText(ConfigExamplePath(master)));
+        var examplePath = ConfigExamplePath(master);
+        var content = File.ReadAllText(examplePath);
+        Console.Write(content);
     }
 
     [Command("new-config", Description = "Write an example configuration to config.json.")]
@@ -119,8 +121,8 @@ public sealed class CvGenerationCommand
 
             foreach (var artifact in result.Artifacts)
             {
-                Console.WriteLine(
-                    $"Generated '{result.PublishedPaths[artifact.Kind]}'.");
+                var publishedPath = result.PublishedPaths[artifact.Kind];
+                Console.WriteLine($"Generated '{publishedPath}'.");
             }
 
             if (arguments.Open)
@@ -217,7 +219,7 @@ public sealed class CvGenerationCommand
     }
 
     private static async Task<ResolvedExperienceDatabase> ResolveExperienceDatabaseAsync(
-        ExperienceDatabaseArguments arguments,
+        ExperienceDatabaseArgumentsBase arguments,
         CancellationToken cancellationToken)
     {
         var request = new ExperienceDatabaseRequest
@@ -233,21 +235,33 @@ public sealed class CvGenerationCommand
     private static string? NullIfEmpty(string value) =>
         string.IsNullOrWhiteSpace(value) ? null : value;
 
-    internal static string ExampleConfigPath => Path.Combine(
-        AppContext.BaseDirectory,
-        "data",
-        "cv-selection.example.json");
+    internal static string ExampleConfigPath
+    {
+        get
+        {
+            return Path.Combine(
+                AppContext.BaseDirectory,
+                "data",
+                "cv-selection.example.json");
+        }
+    }
 
-    internal static string MasterExampleConfigPath => Path.Combine(
-        AppContext.BaseDirectory,
-        "data",
-        "master-cv.example.json");
+    internal static string MasterExampleConfigPath
+    {
+        get
+        {
+            return Path.Combine(
+                AppContext.BaseDirectory,
+                "data",
+                "master-cv.example.json");
+        }
+    }
 
     private static string ConfigExamplePath(bool master) =>
         master ? MasterExampleConfigPath : ExampleConfigPath;
 }
 
-public class ExperienceDatabaseArguments : IArgumentModel
+public abstract class ExperienceDatabaseArgumentsBase : IArgumentModel
 {
     [Option(
         "experience-database",
@@ -268,7 +282,9 @@ public class ExperienceDatabaseArguments : IArgumentModel
     public bool NoBuild { get; set; }
 }
 
-public sealed class CvGenerationArguments : ExperienceDatabaseArguments
+public sealed class ExperienceDatabaseArguments : ExperienceDatabaseArgumentsBase;
+
+public sealed class CvGenerationArguments : ExperienceDatabaseArgumentsBase
 {
     [Option("config", Description = "Path to the JSON CV selection configuration.")]
     public string Config { get; set; } = null!;
@@ -326,13 +342,19 @@ public sealed class CvGenerationArguments : ExperienceDatabaseArguments
         Description = "Positive finite LaTeX Scale factor for the monospaced font. Overrides CV_MONO_FONT_SIZE; default: 0.92.")]
     public string? MonoFontSize { get; set; }
 
-    internal LatexFontConfigurationValues FontValues => new(
-        Families: new(
-            main: MainFont,
-            sans: SansFont,
-            monospace: MonoFont),
-        Scales: new(
-            main: MainFontSize,
-            sans: SansFontSize,
-            monospace: MonoFontSize));
+    internal LatexFontConfigurationValues FontValues
+    {
+        get
+        {
+            LatexFontRoleArray<string?> families = new(
+                main: MainFont,
+                sans: SansFont,
+                monospace: MonoFont);
+            LatexFontRoleArray<string?> scales = new(
+                main: MainFontSize,
+                sans: SansFontSize,
+                monospace: MonoFontSize);
+            return new(Families: families, Scales: scales);
+        }
+    }
 }

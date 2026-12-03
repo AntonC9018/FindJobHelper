@@ -16,7 +16,10 @@ public static class ExperienceDatabaseFactory
         {
             job.Title("Example Software Engineer");
             job.Place(exampleCompany);
-            job.DateRange(DateRange.Completed(new(2022, 1), new(2024, 12)));
+            var start = new OptionalDateParts(Year: 2022, Month: 1);
+            var end = new OptionalDateParts(Year: 2024, Month: 12);
+            var dateRange = DateRange.Completed(start: start, end: end);
+            job.DateRange(dateRange);
             job.Item(item =>
             {
                 item.Text($"Built a fictional .NET service for example users.");
@@ -33,7 +36,10 @@ public static class ExperienceDatabaseFactory
         {
             job.Title("Example Documentation Engineer");
             job.Place(exampleCompany);
-            job.DateRange(DateRange.Completed(new(2020, 1), new(2021, 12)));
+            var start = new OptionalDateParts(Year: 2020, Month: 1);
+            var end = new OptionalDateParts(Year: 2021, Month: 12);
+            var dateRange = DateRange.Completed(start: start, end: end);
+            job.DateRange(dateRange);
             job.Item(item =>
             {
                 item.Text($"Maintained fictional documentation for example readers.");
@@ -45,7 +51,9 @@ public static class ExperienceDatabaseFactory
         {
             project.Title("Example Portfolio Project");
             project.Place(personal);
-            project.DateRange(DateRange.Ongoing(new(2025, 1)));
+            var start = new OptionalDateParts(Year: 2025, Month: 1);
+            var dateRange = DateRange.Ongoing(start);
+            project.DateRange(dateRange);
             project.Item(item =>
             {
                 item.Text($"Documented a fictional public sample.");
@@ -57,7 +65,10 @@ public static class ExperienceDatabaseFactory
         {
             degree.Title("Example Computer Science Degree");
             degree.Place(exampleUniversity);
-            degree.DateRange(DateRange.Completed(new(2018, 9), new(2022, 6)));
+            var start = new OptionalDateParts(Year: 2018, Month: 9);
+            var end = new OptionalDateParts(Year: 2022, Month: 6);
+            var dateRange = DateRange.Completed(start: start, end: end);
+            degree.DateRange(dateRange);
             degree.Item(item =>
             {
                 item.Text($"Studied software engineering with fictional coursework.");

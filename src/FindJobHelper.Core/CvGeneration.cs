@@ -55,8 +55,8 @@ internal static class CvLatexErrors
         string output)
     {
         var match = Regex.Match(
-            output,
-            @"FJH_SECTION_PAGE_OVERFLOW:\s*([^\r\n.]+)",
+            input: output,
+            pattern: @"FJH_SECTION_PAGE_OVERFLOW:\s*([^\r\n.]+)",
             RegexOptions.CultureInvariant);
         var label = match.Success ? match.Groups[1].Value.Trim() : string.Empty;
         var sectionLabel = label.Length == 0 ? null : label;
@@ -68,8 +68,8 @@ internal static class CvLatexErrors
         CvDataModel? model = null)
     {
         var match = Regex.Match(
-            output,
-            @"FJH_EVENT_PAGE_OVERFLOW:\s*([^/\r\n.]+)(?:\s*/\s*([^\r\n.]+))?",
+            input: output,
+            pattern: @"FJH_EVENT_PAGE_OVERFLOW:\s*([^/\r\n.]+)(?:\s*/\s*([^\r\n.]+))?",
             RegexOptions.CultureInvariant);
         var section = match.Success ? match.Groups[1].Value.Trim() : string.Empty;
         var @event = match.Success ? match.Groups[2].Value.Trim() : string.Empty;
@@ -79,7 +79,7 @@ internal static class CvLatexErrors
             {
                 @event = events[0].Title.Value;
             }
-            else if (TryParseEventNumber(@event, events.Length, out var eventNumber))
+            else if (TryParseEventNumber(@event, eventCount: events.Length, eventNumber: out var eventNumber))
             {
                 @event = events[eventNumber - 1].Title.Value;
             }
@@ -87,7 +87,7 @@ internal static class CvLatexErrors
 
         var sectionLabel = section.Length == 0 ? null : section;
         var eventLabel = @event.Length == 0 ? null : @event;
-        return new(sectionLabel, eventLabel);
+        return new(sectionLabel: sectionLabel, eventLabel: eventLabel);
 
         static bool TryResolveEvents(
             CvDataModel? model,
@@ -126,7 +126,12 @@ internal static class CvLatexErrors
                 return false;
             }
 
-            return events.Length == 1;
+            if (events.Length == 1)
+            {
+                return true;
+            }
+
+            return false;
         }
 
         static bool TryParseEventNumber(
@@ -143,7 +148,17 @@ internal static class CvLatexErrors
                 return false;
             }
 
-            return eventNumber > 0 && eventNumber <= eventCount;
+            if (eventNumber <= 0)
+            {
+                return false;
+            }
+
+            if (eventNumber <= eventCount)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 
@@ -155,21 +170,36 @@ internal static class LatexProcessEnvironment
     // unbounded value and remains portable across supported TeX distributions.
     public const string MaxPrintLine = "999";
 
-    public static IEnumerable<string> LatexmkArguments =>
-        OperatingSystem.IsWindows()
-            ? ["-latexoption=--max-print-line=" + MaxPrintLine]
-            : [];
+    public static IEnumerable<string> LatexmkArguments
+    {
+        get
+        {
+            return OperatingSystem.IsWindows()
+                ? ["-latexoption=--max-print-line=" + MaxPrintLine]
+                : [];
+        }
+    }
 
-    public static IEnumerable<string> XeLatexArguments =>
-        OperatingSystem.IsWindows()
-            ? ["--max-print-line=" + MaxPrintLine]
-            : [];
+    public static IEnumerable<string> XeLatexArguments
+    {
+        get
+        {
+            return OperatingSystem.IsWindows()
+                ? ["--max-print-line=" + MaxPrintLine]
+                : [];
+        }
+    }
 
-    public static Command DisableOutputWrapping(this Command command) =>
-        OperatingSystem.IsWindows()
-            ? command
-            : command.WithEnvironmentVariables(environment =>
-                environment.Set("max_print_line", MaxPrintLine));
+    public static Command DisableOutputWrapping(this Command command)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return command;
+        }
+
+        return command.WithEnvironmentVariables(environment =>
+            environment.Set(name: "max_print_line", value: MaxPrintLine));
+    }
 }
 
 internal static partial class LatexLogPageCountParser
@@ -255,7 +285,7 @@ internal static partial class LatexExplicitLayoutMarkerParser
             }
         }
 
-        return new(starts, ends, footerPage);
+        return new(BlockStartPages: starts, BlockEndPages: ends, footerPage);
 
         static bool TryParsePositiveNumber(string value, out int number)
         {
@@ -268,7 +298,12 @@ internal static partial class LatexExplicitLayoutMarkerParser
                 return false;
             }
 
-            return number > 0;
+            if (number > 0)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 }
@@ -299,8 +334,8 @@ public static class CvTemplate
         if (p.LayoutMode == CvLatexLayoutMode.FlowingItems && p.PageLayout is not null)
         {
             throw new ArgumentException(
-                "Flowing-item layout cannot be combined with an explicit page layout.",
-                nameof(p));
+                message: "Flowing-item layout cannot be combined with an explicit page layout.",
+                paramName: nameof(p));
         }
         var outputDirectory = new DirectoryInfo(p.OutputDirectory);
         outputDirectory.Create();
@@ -336,29 +371,9 @@ public static class CvTemplate
         var documentHeader =
             CvLatexFragmentRenderer.RenderDocumentHeader(p.Model);
         ReportTexProgress("Creating TeX file — document header");
-        var sections = p.PageLayout is not null
-            ? RenderExplicitLayout(
-                p.Model,
-                p.PageLayout,
-                ReportSection,
-                renderProgress)
-            : p.LayoutMode == CvLatexLayoutMode.FlowingItems
-                ? RenderFlowingSections(
-                    p.Model,
-                    ReportSection,
-                    renderProgress)
-                : RenderLegacySections(
-                    p.Model,
-                    ReportSection,
-                    renderProgress);
+        var sections = RenderSections(p, ReportSection, renderProgress);
         var documentFooter = CvLatexFragmentRenderer.RenderDocumentFooter(p.Model);
-        FormattableString footerMarker = p.PageLayout is null
-            ? FormattableStringFactory.Create(string.Empty)
-            : documentFooter.Format.Length == 0
-                ? FormattableStringFactory.Create(
-                    @"\typeout{{FJH_LAYOUT_FOOTER:\number\cvexplicitlastunitpage}}")
-                : FormattableStringFactory.Create(
-                    @"\typeout{{FJH_LAYOUT_FOOTER:\number\value{{page}}}}");
+        var footerMarker = CreateFooterMarker(p.PageLayout, documentFooter);
 
         writer.Write($$$$"""
         \input{{{{{p.TemplatePath.Replace('\\', '/')}}}}}
@@ -425,21 +440,21 @@ public static class CvTemplate
         {
             latexmk = latexmk.WithEnvironmentVariables(environment =>
                 environment.Set(
-                    "PATH",
-                    string.Join(
+                    name: "PATH",
+                    value: string.Join(
                         Path.PathSeparator,
                         binaryDirectory,
                         Environment.GetEnvironmentVariable("PATH"))));
         }
 
         {
-            var logFile = Path.Join(outputDirectory.FullName, "log-stdout.txt");
-            latexmk = latexmk.WithStandardOutputPipe(PipeTarget.Merge(
-                PipeTarget.ToFile(logFile),
-                PipeTarget.ToDelegate(latexmkProgress.ParseLine)));
+            var logFile = Path.Join(path1: outputDirectory.FullName, path2: "log-stdout.txt");
+            var fileTarget = PipeTarget.ToFile(logFile);
+            var progressTarget = PipeTarget.ToDelegate(latexmkProgress.ParseLine);
+            latexmk = latexmk.WithStandardOutputPipe(PipeTarget.Merge(fileTarget, progressTarget));
         }
         {
-            var logFile = Path.Join(outputDirectory.FullName, "log-stderr.txt");
+            var logFile = Path.Join(path1: outputDirectory.FullName, path2: "log-stderr.txt");
             latexmk = latexmk.WithStandardErrorPipe(PipeTarget.ToFile(logFile));
         }
 
@@ -458,16 +473,16 @@ public static class CvTemplate
         catch (Exception exception)
         {
             var incomplete = LatexFailureClassifier.ClassifyLaunchFailure(
-                Path.GetFileName(executables.Latexmk),
+                executableName: Path.GetFileName(executables.Latexmk),
                 LatexExecutionPhase.FinalRendering,
                 exception,
-                outputDirectory.FullName,
+                diagnosticDirectory: outputDirectory.FullName,
                 p.ExecutionOptions);
             return incomplete is null
                 ? new LatexCompilationFailure(
                     LatexExecutionPhase.FinalRendering,
-                    exception.Message,
-                    outputDirectory.FullName,
+                    Diagnostic: exception.Message,
+                    DiagnosticDirectory: outputDirectory.FullName,
                     null,
                     p.ExecutionOptions)
                 : incomplete;
@@ -475,14 +490,14 @@ public static class CvTemplate
 
         if (!result.IsSuccess)
         {
-            var latexLogPath = Path.Join(outputDirectory.FullName, "main.log");
+            var latexLogPath = Path.Join(path1: outputDirectory.FullName, path2: "main.log");
             var latexLog = File.Exists(latexLogPath)
                 ? await File.ReadAllTextAsync(latexLogPath, p.CancellationToken)
                 : string.Empty;
             var incomplete = LatexFailureClassifier.ClassifyLog(
-                latexLog,
+                log: latexLog,
                 LatexExecutionPhase.FinalRendering,
-                outputDirectory.FullName,
+                diagnosticDirectory: outputDirectory.FullName,
                 p.ExecutionOptions);
             if (incomplete is not null)
             {
@@ -501,19 +516,19 @@ public static class CvTemplate
             {
                 var exception = CvLatexErrors.CreateEventPageOverflowException(latexLog, p.Model);
                 return new EventOverflowFailure(
-                    exception.SectionLabel,
-                    exception.EventLabel);
+                    Section: exception.SectionLabel,
+                    Event: exception.EventLabel);
             }
 
             return new LatexCompilationFailure(
                 LatexExecutionPhase.FinalRendering,
-                LatexFailureClassifier.FirstDiagnostic(latexLog, "LaTeX execution failed."),
-                outputDirectory.FullName,
+                Diagnostic: LatexFailureClassifier.FirstDiagnostic(log: latexLog, fallback: "LaTeX execution failed."),
+                DiagnosticDirectory: outputDirectory.FullName,
                 result.ExitCode,
                 p.ExecutionOptions);
         }
 
-        var finalLatexLogPath = Path.Join(outputDirectory.FullName, "main.log");
+        var finalLatexLogPath = Path.Join(path1: outputDirectory.FullName, path2: "main.log");
         var finalLatexLog = File.Exists(finalLatexLogPath)
             ? await File.ReadAllTextAsync(finalLatexLogPath, p.CancellationToken)
             : null;
@@ -540,16 +555,16 @@ public static class CvTemplate
             if (renderedPageCount != requiredPageCount)
             {
                 var exception = new RenderedPageCountMismatchException(
-                    requiredPageCount,
-                    renderedPageCount);
+                    configuredPageCount: requiredPageCount,
+                    renderedPageCount: renderedPageCount);
                 return new PageCountMismatchFailure(
-                    requiredPageCount,
-                    renderedPageCount);
+                    RequiredPageCount: requiredPageCount,
+                    RenderedPageCount: renderedPageCount);
             }
         }
 
-        var pdfOutputName = ReplaceExtension(LatexFileName, ".pdf");
-        var pdfOutputPath = Path.Join(outputDirectory.FullName, pdfOutputName);
+        var pdfOutputName = ReplaceExtension(filePath: LatexFileName, newExtension: ".pdf");
+        var pdfOutputPath = Path.Join(path1: outputDirectory.FullName, path2: pdfOutputName);
         if (!File.Exists(pdfOutputPath))
         {
             var exception = new CvPdfNotProducedException();
@@ -569,8 +584,60 @@ public static class CvTemplate
                 return false;
             }
 
-            return LatexLogPageCountParser.TryParse(latexLog, out pageCount);
+            if (LatexLogPageCountParser.TryParse(latexLog, out pageCount))
+            {
+                return true;
+            }
+
+            return false;
         }
+    }
+
+    private static IEnumerable<FormattableString> RenderSections(
+        GenerateParams p,
+        Action reportSection,
+        LatexRenderProgressBuilder renderProgress)
+    {
+        if (p.PageLayout is not null)
+        {
+            return RenderExplicitLayout(
+                p.Model,
+                p.PageLayout,
+                reportSection,
+                renderProgress);
+        }
+
+        if (p.LayoutMode == CvLatexLayoutMode.FlowingItems)
+        {
+            return RenderFlowingSections(
+                p.Model,
+                reportSection,
+                renderProgress);
+        }
+
+        return RenderLegacySections(
+            p.Model,
+            reportSection,
+            renderProgress);
+    }
+
+    private static FormattableString CreateFooterMarker(
+        CvPageLayout? pageLayout,
+        FormattableString documentFooter)
+    {
+        if (pageLayout is null)
+        {
+            return FormattableStringFactory.Create(string.Empty);
+        }
+
+        if (documentFooter.Format.Length == 0)
+        {
+            return FormattableStringFactory.Create(
+                @"\typeout{{FJH_LAYOUT_FOOTER:\number\cvexplicitlastunitpage}}");
+        }
+
+        return FormattableStringFactory.Create(
+            @"\typeout{{FJH_LAYOUT_FOOTER:\number\value{{page}}}}");
     }
 
     internal static int GetTexWorkUnitCount(
@@ -681,8 +748,9 @@ public static class CvTemplate
         }
         if (renderedPageCount != layout.PageCount)
         {
-            throw new RenderedPageLayoutMismatchException(
-                $"the layout declares {layout.PageCount} page(s), but the PDF contains {renderedPageCount} page(s).");
+            throw RenderedPageLayoutMismatchException.PageCountMismatch(
+                declaredPageCount: layout.PageCount,
+                renderedPageCount: renderedPageCount);
         }
 
         var markers = LatexExplicitLayoutMarkerParser.Parse(latexLog);
@@ -690,25 +758,31 @@ public static class CvTemplate
         {
             var blockNumber = blockIndex + 1;
             var block = layout.Blocks[blockIndex];
-            if (!markers.BlockStartPages.TryGetValue(blockNumber, out var startPage))
+            if (!markers.BlockStartPages.TryGetValue(key: blockNumber, value: out var startPage))
             {
-                throw new RenderedPageLayoutMismatchException(
-                    $"the start marker for block {blockNumber} ({block.ConfiguredPages}) is missing.");
+                throw RenderedPageLayoutMismatchException.MissingBlockStartMarker(
+                    blockNumber: blockNumber,
+                    configuredPages: block.ConfiguredPages);
             }
             if (startPage != block.FirstPage)
             {
-                throw new RenderedPageLayoutMismatchException(
-                    $"block {blockNumber} starts on physical page {startPage}, not declared page {block.FirstPage}.");
+                throw RenderedPageLayoutMismatchException.BlockStartPageMismatch(
+                    blockNumber: blockNumber,
+                    actualPage: startPage,
+                    declaredPage: block.FirstPage);
             }
-            if (!markers.BlockEndPages.TryGetValue(blockNumber, out var endPage))
+            if (!markers.BlockEndPages.TryGetValue(key: blockNumber, value: out var endPage))
             {
-                throw new RenderedPageLayoutMismatchException(
-                    $"the end marker for block {blockNumber} ({block.ConfiguredPages}) is missing.");
+                throw RenderedPageLayoutMismatchException.MissingBlockEndMarker(
+                    blockNumber: blockNumber,
+                    configuredPages: block.ConfiguredPages);
             }
             if (endPage != block.LastPage)
             {
-                throw new RenderedPageLayoutMismatchException(
-                    $"block {blockNumber} ends on physical page {endPage}, not declared page {block.LastPage}.");
+                throw RenderedPageLayoutMismatchException.BlockEndPageMismatch(
+                    blockNumber: blockNumber,
+                    actualPage: endPage,
+                    declaredPage: block.LastPage);
             }
         }
 
@@ -719,8 +793,9 @@ public static class CvTemplate
         }
         if (footerPage != layout.PageCount)
         {
-            throw new RenderedPageLayoutMismatchException(
-                $"the footer is on physical page {footerPage}, not final declared page {layout.PageCount}.");
+            throw RenderedPageLayoutMismatchException.FooterPageMismatch(
+                actualPage: footerPage,
+                declaredPage: layout.PageCount);
         }
     }
 
@@ -950,13 +1025,13 @@ public readonly record struct DateRange(
     public static DateRange Ongoing(OptionalDateParts start)
     {
         Debug.Assert(!start.IsUnspecified);
-        return new(start, OptionalDateParts.Unspecified);
+        return new(Start: start, End: OptionalDateParts.Unspecified);
     }
     public static DateRange Completed(OptionalDateParts start, OptionalDateParts end)
     {
         Debug.Assert(!start.IsUnspecified);
         Debug.Assert(!end.IsUnspecified);
-        return new DateRange(start, end);
+        return new DateRange(Start: start, End: end);
     }
 
     public bool IsCurrent => End.IsUnspecified;
@@ -1054,14 +1129,16 @@ public sealed class DateRangeComparer : IComparer<DateRange>
 
     public int Compare(DateRange x, DateRange y)
     {
-        return CompareDates(_selector(x), _selector(y));
+        var left = _selector(x);
+        var right = _selector(y);
+        return CompareDates(a: left, b: right);
     }
 
     private static int CompareDates(OptionalDateParts a, OptionalDateParts b)
     {
         // Unspecified dates are considered "greater than" specified dates
         // (they sort to the end, like ongoing/current dates)
-        if (TryCompareUnspecified(a, b, out var unspecifiedComparison))
+        if (TryCompareUnspecified(left: a, right: b, out var unspecifiedComparison))
         {
             return unspecifiedComparison;
         }
@@ -1074,7 +1151,7 @@ public sealed class DateRangeComparer : IComparer<DateRange>
         }
 
         // Compare months (0 means unspecified, treat as less precise but equal within year)
-        if (TryCompareMissingPart(a.Month, b.Month, out var monthMissingComparison))
+        if (TryCompareMissingPart(left: a.Month, right: b.Month, comparison: out var monthMissingComparison))
         {
             return monthMissingComparison;
         }
@@ -1086,7 +1163,7 @@ public sealed class DateRangeComparer : IComparer<DateRange>
         }
 
         // Compare days (0 means unspecified)
-        if (TryCompareMissingPart(a.Day, b.Day, out var dayMissingComparison))
+        if (TryCompareMissingPart(left: a.Day, right: b.Day, comparison: out var dayMissingComparison))
         {
             return dayMissingComparison;
         }
@@ -1137,9 +1214,9 @@ public sealed class DateRangeComparer : IComparer<DateRange>
 
 public readonly record struct Language(RegularString Name, RegularString ShortName)
 {
-    public static Language English => new("English", "EN");
-    public static Language Romanian => new("Romanian", "RO");
-    public static Language Russian => new("Russian", "RU");
+    public static Language English => new(Name: "English", ShortName: "EN");
+    public static Language Romanian => new(Name: "Romanian", ShortName: "RO");
+    public static Language Russian => new(Name: "Russian", ShortName: "RU");
 }
 public readonly record struct LanguageProficiencyLevel(RegularString Value)
 {
@@ -1245,7 +1322,7 @@ public readonly record struct Location(
 {
     public static implicit operator NullableLocation(Location location)
     {
-        return new NullableLocation(location.City, location.Country);
+        return new NullableLocation(City: location.City, Country: location.Country);
     }
 
     public RegularString FormatInfo()

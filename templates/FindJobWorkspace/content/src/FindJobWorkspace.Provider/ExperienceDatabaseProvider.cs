@@ -27,7 +27,10 @@ public sealed class ExperienceDatabaseProvider : UserSecretsIdProviderBase, IExp
         var tags = new TagsDatabaseBuilder();
         var dotnet = tags.Tag(Tags.DotNet);
         var microservices = tags.Tag(Tags.Microservices);
-        dotnet.IsIncludedIn(microservices).By(0.2f).WhichIsIncludedInIt().By(0.1f);
+        dotnet.IsIncludedIn(microservices)
+            .By(0.2f)
+            .WhichIsIncludedInIt()
+            .By(0.1f);
         return tags.Build().GetResultOrThrow();
     }
 
@@ -39,10 +42,10 @@ public sealed class ExperienceDatabaseProvider : UserSecretsIdProviderBase, IExp
         {
             job.Title("Example Software Engineer");
             job.Place(company);
-            job.DateRange(
-                DateRange.Completed(
-                    new(Year: 2023, Month: 1),
-                    new(Year: 2024, Month: 12)));
+            var start = new OptionalDateParts(Year: 2023, Month: 1);
+            var end = new OptionalDateParts(Year: 2024, Month: 12);
+            var dateRange = DateRange.Completed(start: start, end: end);
+            job.DateRange(dateRange);
             job.Item(item =>
             {
                 item.Text($"Built a fictional { Bold(".NET service") } for example users.");

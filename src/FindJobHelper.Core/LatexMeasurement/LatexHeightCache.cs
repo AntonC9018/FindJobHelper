@@ -32,7 +32,7 @@ internal sealed class LatexHeightCache(string databasePath, int ruleVersion)
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         var parent = Path.GetDirectoryName(_databasePath)
-            ?? throw new InvalidOperationException($"Cache path '{_databasePath}' has no parent directory.");
+            ?? throw CacheDirectoryResolutionException.Create(_databasePath);
         Directory.CreateDirectory(parent);
 
         await using var connection = await OpenAsync(cancellationToken);
@@ -113,7 +113,8 @@ internal sealed class LatexHeightCache(string databasePath, int ruleVersion)
             var key = new LatexMeasurementCacheKey(_ruleVersion, kind, reader.GetString(1));
             if (required.Contains(key))
             {
-                result.Add(key, new LatexHeight(reader.GetInt64(2)));
+                var height = new LatexHeight(reader.GetInt64(2));
+                result.Add(key, height);
             }
         }
         return result;
@@ -131,7 +132,7 @@ internal sealed class LatexHeightCache(string databasePath, int ruleVersion)
         }
 
         await using var connection = await OpenAsync(cancellationToken);
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction) await connection.BeginTransactionAsync(cancellationToken);
         try
         {
             var runId = await ResolveRunIdAsync(connection, transaction, fonts, cancellationToken);
@@ -216,8 +217,11 @@ internal sealed class LatexHeightCache(string databasePath, int ruleVersion)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = _databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared, Pooling = false, DefaultTimeout = 5,
+            DataSource = _databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = false,
+            DefaultTimeout = 5,
         }.ToString());
         await connection.OpenAsync(cancellationToken);
         await ExecuteNonQueryAsync(connection, "PRAGMA foreign_keys=ON;", cancellationToken);
@@ -237,5 +241,22 @@ internal sealed class LatexHeightCache(string databasePath, int ruleVersion)
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}
+
+internal sealed class CacheDirectoryResolutionException : InvalidOperationException
+{
+    private CacheDirectoryResolutionException(string cachePath, string message)
+        : base(message)
+    {
+        CachePath = cachePath;
+    }
+
+    public string CachePath { get; }
+
+    public static CacheDirectoryResolutionException Create(string cachePath)
+    {
+        var message = $"Cache path '{cachePath}' has no parent directory.";
+        return new(cachePath: cachePath, message: message);
     }
 }

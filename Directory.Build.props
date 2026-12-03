@@ -19,6 +19,9 @@
         <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
         <Deterministic>true</Deterministic>
     </PropertyGroup>
+    <ItemGroup Condition="'$(PackageType)' != 'Template'">
+        <PackageReference Include="Anton.CodingRules" Version="0.2.0" PrivateAssets="all" />
+    </ItemGroup>
     <ItemGroup Condition="'$(IsPackable)' == 'true'">
         <PackageReference Include="MinVer" Version="7.0.0" PrivateAssets="All" />
         <None Include="$(RootPath)README.md" Pack="true" PackagePath="\" />

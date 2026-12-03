@@ -18,8 +18,8 @@ public abstract class JsonCvDocumentConfiguration
     internal ImmutableArray<HeaderLinkName> CollectDocumentValidationErrors(
         List<string> errors)
     {
-        CollectTextListErrors(Skills, "skills", errors);
-        CollectTextListErrors(Technologies, "technologies", errors);
+        CollectTextListErrors(values: Skills, "skills", errors: errors);
+        CollectTextListErrors(values: Technologies, "technologies", errors: errors);
         if (SectionOrder is null)
         {
             errors.Add("'sectionOrder' is required.");

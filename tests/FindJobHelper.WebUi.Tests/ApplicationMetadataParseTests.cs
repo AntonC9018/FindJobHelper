@@ -19,26 +19,26 @@ public sealed class ApplicationMetadataParseTests
             """;
 
         var parsed = ApplicationMetadata.TryParse(
-            json,
+            json: json,
             out var metadata,
-            out var error);
+            error: out var error);
 
         Assert.True(parsed, error);
         Assert.NotNull(metadata);
-        Assert.Equal("added", metadata!.State);
-        Assert.Equal("applied today", metadata.StateNote);
+        Assert.Equal(expected: "added", actual: metadata!.State);
+        Assert.Equal(expected: "applied today", actual: metadata.StateNote);
     }
 
     [Fact]
     public void MalformedJsonIsRejected()
     {
         var parsed = ApplicationMetadata.TryParse(
-            """{ "title": }""",
+            json: """{ "title": }""",
             out _,
-            out var error);
+            error: out var error);
 
         Assert.False(parsed);
-        Assert.Contains("Invalid JSON", error, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Invalid JSON", actualString: error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -56,14 +56,14 @@ public sealed class ApplicationMetadataParseTests
             """;
 
         var parsed = ApplicationMetadata.TryParse(
-            json,
+            json: json,
             out var metadata,
-            out var error);
+            error: out var error);
 
         Assert.True(parsed, error);
         Assert.NotNull(metadata);
-        Assert.Equal("https://linkedin.com/jobs/view/123", metadata.SourceUrl);
-        Assert.Equal("REQ-123", metadata.RequisitionId);
+        Assert.Equal(expected: "https://linkedin.com/jobs/view/123", actual: metadata.SourceUrl);
+        Assert.Equal(expected: "REQ-123", actual: metadata.RequisitionId);
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public sealed class ApplicationMetadataParseTests
             """;
 
         var parsed = ApplicationMetadata.TryParse(
-            json,
+            json: json,
             out var metadata,
-            out var error);
+            error: out var error);
 
         Assert.True(parsed, error);
         Assert.NotNull(metadata);
-        Assert.Equal("https://news.ycombinator.com/item?id=1", metadata.SourceUrl);
-        Assert.Equal("JR-456", metadata.RequisitionId);
+        Assert.Equal(expected: "https://news.ycombinator.com/item?id=1", actual: metadata.SourceUrl);
+        Assert.Equal(expected: "JR-456", actual: metadata.RequisitionId);
     }
 
     [Fact]
@@ -103,9 +103,9 @@ public sealed class ApplicationMetadataParseTests
             """;
 
         var parsed = ApplicationMetadata.TryParse(
-            json,
+            json: json,
             out var metadata,
-            out var error);
+            error: out var error);
 
         Assert.True(parsed, error);
         Assert.NotNull(metadata);

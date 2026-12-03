@@ -18,7 +18,7 @@ internal sealed class EnumMemberConverterFactory : JsonConverterFactory
         return Converters.GetOrAdd(typeToConvert, (t) =>
         {
             var converterType = typeof(EnumMemberConverter<>).MakeGenericType(t);
-            return (JsonConverter)Activator.CreateInstance(converterType)!;
+            return (JsonConverter) Activator.CreateInstance(converterType)!;
         });
     }
 
@@ -33,7 +33,7 @@ internal sealed class EnumMemberConverterFactory : JsonConverterFactory
 
             foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static))
             {
-                var enumValue = (T)field.GetValue(null)!;
+                var enumValue = (T) field.GetValue(null)!;
                 var enumMemberAttr = field.GetCustomAttribute<EnumMemberAttribute>();
                 var name = enumMemberAttr?.Value ?? field.Name;
 
@@ -50,7 +50,7 @@ internal sealed class EnumMemberConverterFactory : JsonConverterFactory
                 return value;
             }
 
-            throw new JsonException($"Unknown value '{enumText}' for enum type '{typeof(T)}'.");
+            throw new UnknownEnumValueJsonException(enumText: enumText, enumType: typeof(T));
         }
 
         public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
@@ -65,4 +65,18 @@ internal sealed class EnumMemberConverterFactory : JsonConverterFactory
             }
         }
     }
+}
+
+public sealed class UnknownEnumValueJsonException : JsonException
+{
+    public UnknownEnumValueJsonException(string enumText, Type enumType)
+        : base($"Unknown value '{enumText}' for enum type '{enumType}'.")
+    {
+        EnumText = enumText;
+        EnumType = enumType;
+    }
+
+    public string EnumText { get; }
+
+    public Type EnumType { get; }
 }

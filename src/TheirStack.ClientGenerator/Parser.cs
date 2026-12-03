@@ -20,7 +20,7 @@ public struct Parser
         int remaining = _input.Length - _index;
         return Math.Min(remaining, desiredSize);
     }
-    public readonly ReadOnlySpan<char> PeekSpan(int size) => _input.AsSpan(_index, size);
+    public readonly ReadOnlySpan<char> PeekSpan(int size) => _input.AsSpan(start: _index, length: size);
     public readonly ReadOnlySpan<char> PeekSpanUntilPosition(ParserPosition positionExclusive)
     {
         int start = _index;
@@ -115,15 +115,25 @@ public static class ParserHelper
                 {
                     return false;
                 }
+                if (EndOfInput)
+                {
+                    return false;
+                }
 
-                return !EndOfInput;
+                return true;
             }
         }
 
-        public static SkipResult EndOfInputResult => new()
+        public static SkipResult EndOfInputResult
         {
-            EndOfInput = true,
-        };
+            get
+            {
+                return new()
+                {
+                    EndOfInput = true,
+                };
+            }
+        }
     }
 
     public static SkipResult SkipWindow<T>(

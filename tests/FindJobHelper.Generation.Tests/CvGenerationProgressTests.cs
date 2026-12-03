@@ -17,9 +17,9 @@ public sealed class CvGenerationProgressTests
         context.Reporter(CvGenerationModule.ComputingHeights)
             .Report(new(CompletedWorkUnits: 1, TotalWorkUnits: 2));
 
-        Assert.Equal(50, sink.Last.ModulePercentage);
-        Assert.Equal(12.5, sink.Last.OverallPercentage);
-        Assert.Equal(CvProgressDisplayEvent.Progress, sink.LastEvent);
+        Assert.Equal(expected: 50, actual: sink.Last.ModulePercentage);
+        Assert.Equal(expected: 12.5, actual: sink.Last.OverallPercentage);
+        Assert.Equal(expected: CvProgressDisplayEvent.Progress, actual: sink.LastEvent);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class CvGenerationProgressTests
             {
                 context.BeginModule(CvGenerationModule.RenderingPdf);
                 context.Reporter(CvGenerationModule.RenderingPdf)
-                    .Report(new(42, 100));
+                    .Report(new(CompletedWorkUnits: 42, TotalWorkUnits: 100));
                 started.SetResult(context);
                 await release.Task;
                 return 0;
@@ -57,21 +57,25 @@ public sealed class CvGenerationProgressTests
         var context = await started.Task;
 
         time.Advance(TimeSpan.FromSeconds(5));
-        await WaitUntilAsync(() =>
-            Lines(output).Count(static line =>
+        await WaitUntilAsync(
+            () =>
+            Lines(output)
+                    .Count(static line =>
                 line == "Progress: 42% — Rendering PDF") == 1);
         time.Advance(TimeSpan.FromSeconds(5));
-        await WaitUntilAsync(() =>
-            Lines(output).Count(static line =>
+        await WaitUntilAsync(
+            () =>
+            Lines(output)
+                    .Count(static line =>
                 line == "Progress: 42% — Rendering PDF") == 2);
 
         const string warning =
             "Rendering PDF — taking longer than expected: " +
             "XeLaTeX pass 3; expected 2";
         context.Reporter(CvGenerationModule.RenderingPdf)
-            .Report(new(42, 100, warning));
+            .Report(new(CompletedWorkUnits: 42, TotalWorkUnits: 100, warning));
         context.Reporter(CvGenerationModule.RenderingPdf)
-            .Report(new(100, 100, warning));
+            .Report(new(CompletedWorkUnits: 100, TotalWorkUnits: 100, warning));
         release.SetResult();
         await run;
 
@@ -79,20 +83,21 @@ public sealed class CvGenerationProgressTests
         Assert.DoesNotContain('\u001b', text);
         Assert.DoesNotContain('\r', text);
         Assert.Contains(
-            "Progress: 0% — Rendering PDF\n",
-            text,
+            expectedSubstring: "Progress: 0% — Rendering PDF\n",
+            actualString: text,
             StringComparison.Ordinal);
         Assert.Equal(
-            2,
-            Lines(output).Count(static line =>
+            expected: 2,
+            actual: Lines(output)
+                .Count(static line =>
                 line == "Progress: 42% — Rendering PDF"));
         Assert.Contains(
-            $"Progress: 42% — {warning}\n",
-            text,
+            expectedSubstring: $"Progress: 42% — {warning}\n",
+            actualString: text,
             StringComparison.Ordinal);
         Assert.EndsWith(
-            $"Progress: 100% — {warning}\n",
-            text,
+            expectedEndString: $"Progress: 100% — {warning}\n",
+            actualString: text,
             StringComparison.Ordinal);
     }
 
@@ -105,27 +110,31 @@ public sealed class CvGenerationProgressTests
             heartbeatInterval: TimeSpan.FromSeconds(5));
         var plan = CreatePdfPlan();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            display.RunAsync<int>(
+        await Assert.ThrowsAsync<InvalidOperationException>(RunWithSimulatedFailureAsync);
+
+        Task<int> RunWithSimulatedFailureAsync()
+        {
+            return display.RunAsync<int>(
                 plan,
-                context =>
-                {
-                    context.BeginModule(
-                        CvGenerationModule.ComputingHeights);
-                    context.Reporter(
-                            CvGenerationModule.ComputingHeights)
-                        .Report(new(3, 10));
-                    throw new InvalidOperationException("simulated failure");
-                },
-                CancellationToken.None));
+                FailDuringHeights,
+                CancellationToken.None);
+        }
+
+        static Task<int> FailDuringHeights(CvGenerationProgressContext context)
+        {
+            context.BeginModule(CvGenerationModule.ComputingHeights);
+            context.Reporter(CvGenerationModule.ComputingHeights)
+                .Report(new(CompletedWorkUnits: 3, TotalWorkUnits: 10));
+            throw new InvalidOperationException("simulated failure");
+        }
 
         Assert.Contains(
-            "Progress: 8% — Computing heights — failed",
-            output.ToString(),
+            expectedSubstring: "Progress: 8% — Computing heights — failed",
+            actualString: output.ToString(),
             StringComparison.Ordinal);
         Assert.DoesNotContain(
-            "Progress: 100%",
-            output.ToString(),
+            expectedSubstring: "Progress: 100%",
+            actualString: output.ToString(),
             StringComparison.Ordinal);
     }
 
@@ -150,20 +159,22 @@ public sealed class CvGenerationProgressTests
                     CvGenerationModule.MatchingExperiences);
                 context.Reporter(
                         CvGenerationModule.MatchingExperiences)
-                    .Report(new(3, 10, "Matching experiences — assembly"));
+                    .Report(new(CompletedWorkUnits: 3, TotalWorkUnits: 10, "Matching experiences — assembly"));
                 return Task.FromResult(0);
             },
             CancellationToken.None);
 
+        var expectedSuffix =
+            $"Progress: 100% — Matching experiences — assembly{Environment.NewLine}";
         Assert.EndsWith(
-            "Progress: 100% — Matching experiences — assembly"
-            + Environment.NewLine,
-            output.ToString(),
+            expectedEndString: expectedSuffix,
+            actualString: output.ToString(),
             StringComparison.Ordinal);
     }
 
-    private static CvGenerationProgressPlan CreatePdfPlan() =>
-        new([
+    private static CvGenerationProgressPlan CreatePdfPlan()
+    {
+        return new([
             new(
                 CvGenerationModule.ComputingHeights,
                 "Computing heights"),
@@ -177,11 +188,15 @@ public sealed class CvGenerationProgressTests
                 CvGenerationModule.RenderingPdf,
                 "Rendering PDF"),
         ]);
+    }
 
-    private static string[] Lines(StringWriter writer) =>
-        writer.ToString().Split(
+    private static string[] Lines(StringWriter writer)
+    {
+        return writer.ToString()
+            .Split(
             '\n',
             StringSplitOptions.RemoveEmptyEntries);
+    }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -249,8 +264,8 @@ public sealed class CvGenerationProgressTests
                 this,
                 callback,
                 state,
-                dueTime,
-                period);
+                dueTime: dueTime,
+                period: period);
             lock (_sync)
             {
                 _timers.Add(timer);
@@ -311,7 +326,7 @@ public sealed class CvGenerationProgressTests
                 _owner = owner;
                 _callback = callback;
                 _state = state;
-                Change(dueTime, period);
+                Change(dueTime: dueTime, period: period);
             }
 
             public bool Change(TimeSpan dueTime, TimeSpan period)

@@ -19,15 +19,15 @@ public sealed class MasterCvConfigurationTests
             }
             """);
 
-        Assert.Equal(new[] { "Architecture" }, configuration.Skills.ToArray());
-        Assert.Equal(new[] { ".NET" }, configuration.Technologies.ToArray());
+        Assert.Equal(expected: new[] { "Architecture" }, actual: configuration.Skills.ToArray());
+        Assert.Equal(expected: new[] { ".NET" }, actual: configuration.Technologies.ToArray());
         Assert.Equal(
-            new[] { Section.WorkExperience, Section.PersonalProjects },
-            configuration.SectionOrder.ToArray());
-        Assert.Equal("Software Engineer", configuration.Profession);
+            expected: new[] { Section.WorkExperience, Section.PersonalProjects },
+            actual: configuration.SectionOrder.ToArray());
+        Assert.Equal(expected: "Software Engineer", actual: configuration.Profession);
         Assert.Equal(
-            new[] { HeaderLinkName.LinkedIn, HeaderLinkName.GitHub },
-            configuration.HeaderLinkOrder.ToArray());
+            expected: new[] { HeaderLinkName.LinkedIn, HeaderLinkName.GitHub },
+            actual: configuration.HeaderLinkOrder.ToArray());
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class MasterCvConfigurationTests
             }
             """);
 
-        Assert.Contains("string-array form", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "string-array form", actualString: exception.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -66,15 +66,15 @@ public sealed class MasterCvConfigurationTests
 
         var exception = await LoadInvalidAsync(json);
 
-        Assert.Contains(property, exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: property, actualString: exception.Message, StringComparison.Ordinal);
     }
 
     private static async Task<MasterCvConfiguration> LoadAsync(string json)
     {
-        var path = Path.Combine(
-            Path.GetTempPath(),
-            $"master-cv-config-{Guid.NewGuid():N}.json");
-        await File.WriteAllTextAsync(path, json);
+        var tempDirectory = Path.GetTempPath();
+        var fileName = $"master-cv-config-{Guid.NewGuid():N}.json";
+        var path = Path.Combine(tempDirectory, fileName);
+        await File.WriteAllTextAsync(path: path, contents: json);
         try
         {
             return await MasterCvConfigurationLoader.LoadAsync(

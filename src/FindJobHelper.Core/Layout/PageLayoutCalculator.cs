@@ -61,8 +61,8 @@ internal static class PageLayoutCalculator
         }
         var documentPartFailure = ValidateDocumentPart(
             "header",
-            headerHeight,
-            pageHeight,
+            partHeight: headerHeight,
+            pageHeight: pageHeight,
             PageLayoutFailureKind.DocumentHeaderOverflow);
         if (documentPartFailure is not null)
         {
@@ -71,8 +71,8 @@ internal static class PageLayoutCalculator
 
         documentPartFailure = ValidateDocumentPart(
             "footer",
-            footerHeight,
-            pageHeight,
+            partHeight: footerHeight,
+            pageHeight: pageHeight,
             PageLayoutFailureKind.DocumentFooterOverflow);
         if (documentPartFailure is not null)
         {
@@ -119,10 +119,10 @@ internal static class PageLayoutCalculator
             renderedPageCount = checked(renderedPageCount + 1);
             if (ExceedsPageCap(
                     maximumPageCount,
-                    renderedPageCount,
-                    out var cap))
+                    renderedPageCount: renderedPageCount,
+                    cap: out var cap))
             {
-                return PageCountFailure(renderedPageCount, cap, placements.ToImmutable());
+                return PageCountFailure(requiredPageCount: renderedPageCount, maximumPageCount: cap, placements.ToImmutable());
             }
 
             consumed = section.FreshPageHeight.ScaledPoints;
@@ -140,14 +140,14 @@ internal static class PageLayoutCalculator
             footerPageNumber = renderedPageCount;
             if (ExceedsPageCap(
                     maximumPageCount,
-                    renderedPageCount,
-                    out var cap))
+                    renderedPageCount: renderedPageCount,
+                    cap: out var cap))
             {
-                return PageCountFailure(renderedPageCount, cap, placements.ToImmutable());
+                return PageCountFailure(requiredPageCount: renderedPageCount, maximumPageCount: cap, placements.ToImmutable());
             }
         }
 
-        return new(renderedPageCount, footerPageNumber, placements.ToImmutable(), Failure: null);
+        return new(PageCount: renderedPageCount, FooterPageNumber: footerPageNumber, placements.ToImmutable(), Failure: null);
     }
 
     private static bool HasNegativeHeight(params long[] heights)
@@ -175,38 +175,47 @@ internal static class PageLayoutCalculator
         }
 
         cap = maximum;
-        return renderedPageCount > maximum;
+        if (renderedPageCount > maximum)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static PageLayoutResult PageCountFailure(
         int requiredPageCount,
         int maximumPageCount,
         ImmutableArray<PageLayoutPlacement> placements)
-        => new(
-            requiredPageCount,
-            requiredPageCount,
-            placements,
-            new(
-                PageLayoutFailureKind.PageCountExceeded,
-                $"The layout requires more than the configured {maximumPageCount}-page layout."));
+    {
+        return new(
+                PageCount: requiredPageCount,
+                FooterPageNumber: requiredPageCount,
+                placements,
+                new(
+                    PageLayoutFailureKind.PageCountExceeded,
+                    $"The layout requires more than the configured {maximumPageCount}-page layout."));
+    }
 
     private static PageLayoutResult Failure(
         PageLayoutFailureKind kind,
         string message,
         Section? section = null)
-        => new(1, 1, [], new(kind, message, section));
+        => new(PageCount: 1, FooterPageNumber: 1, [], new(kind, message, section));
 
     private static PageLayoutResult Failure(PageLayoutFailure failure)
-        => new(1, 1, [], failure);
+        => new(PageCount: 1, FooterPageNumber: 1, [], failure);
 
     private static PageLayoutFailure? ValidateDocumentPart(
         string partName,
         long partHeight,
         long pageHeight,
         PageLayoutFailureKind failureKind)
-        => partHeight > pageHeight
-            ? new(
-                failureKind,
-                $"Document {partName} requires {partHeight}sp, exceeding the usable page height of {pageHeight}sp.")
-            : null;
+    {
+        return partHeight > pageHeight
+                ? new(
+                    failureKind,
+                    $"Document {partName} requires {partHeight}sp, exceeding the usable page height of {pageHeight}sp.")
+                : null;
+    }
 }

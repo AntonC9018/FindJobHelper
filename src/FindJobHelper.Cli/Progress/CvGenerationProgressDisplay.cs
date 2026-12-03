@@ -26,8 +26,7 @@ internal sealed class InteractiveCvGenerationProgressDisplay(
             AutoClear = false,
             HideCompleted = false,
         };
-        progress.Columns(
-            new StackedProgressColumn());
+        progress.Columns(new StackedProgressColumn());
 
         return await progress.StartAsync(async spectreContext =>
         {
@@ -41,8 +40,8 @@ internal sealed class InteractiveCvGenerationProgressDisplay(
                 maxValue: 100);
             var sink = new SpectreProgressSink(
                 spectreContext,
-                overall,
-                current);
+                overall: overall,
+                current: current);
             var context = new CvGenerationProgressContext(plan, sink);
             try
             {
@@ -69,12 +68,14 @@ internal sealed class InteractiveCvGenerationProgressDisplay(
         public override IRenderable Render(
             RenderOptions options,
             ProgressTask task,
-            TimeSpan deltaTime) =>
-            new Rows(
-                new Columns(
-                    _progressBar.Render(options, task, deltaTime),
-                    _percentage.Render(options, task, deltaTime)),
-                new Markup(task.Description));
+            TimeSpan deltaTime)
+        {
+            var progressBar = _progressBar.Render(options, task, deltaTime);
+            var percentage = _percentage.Render(options, task, deltaTime);
+            var barRow = new Columns(progressBar, percentage);
+            var descriptionRow = new Markup(task.Description);
+            return new Rows(barRow, descriptionRow);
+        }
     }
 
     private sealed class SpectreProgressSink(
@@ -91,10 +92,10 @@ internal sealed class InteractiveCvGenerationProgressDisplay(
             _ = displayEvent;
             lock (_sync)
             {
-                overall.Value = Math.Clamp(state.OverallPercentage, 0, 100);
-                current.Value = Math.Clamp(state.ModulePercentage, 0, 100);
-                current.Description =
-                    $"Current task: {Markup.Escape(state.DisplayDescription)}";
+                overall.Value = Math.Clamp(value: state.OverallPercentage, min: 0, max: 100);
+                current.Value = Math.Clamp(value: state.ModulePercentage, min: 0, max: 100);
+                var escapedDescription = Markup.Escape(state.DisplayDescription);
+                current.Description = $"Current task: {escapedDescription}";
                 context.Refresh();
             }
         }

@@ -18,8 +18,7 @@ public static class ExperienceDatabaseSource
             var explicitDll = Path.GetFullPath(request.ExplicitDllPath);
             if (!File.Exists(explicitDll))
             {
-                throw new ExperienceDatabaseSourceException(
-                    $"The experience database DLL was not found at '{explicitDll}'.");
+                throw ExperienceDatabaseSourceException.MissingDll(explicitDll);
             }
 
             return new ResolvedExperienceDatabase
@@ -32,23 +31,17 @@ public static class ExperienceDatabaseSource
         var projectPath = ResolveProjectPath(request);
         if (projectPath is null)
         {
-            throw new ExperienceDatabaseSourceException(
-                "No experience database was specified. Pass --experience-database <dll>, "
-                + "pass --experience-project <csproj>, or set 'experienceProject' in "
-                + $"{WorkspaceConfig.FileName}.");
+            throw ExperienceDatabaseSourceException.NotSpecified();
         }
 
         var buildOutputDirectory = ResolveBuildOutputDirectory(request, projectPath);
-        var dllPath = ExperienceProjectBuilder.GetOutputDllPath(projectPath, buildOutputDirectory);
+        var dllPath = ExperienceProjectBuilder.GetOutputDllPath(projectFile: projectPath, outputDirectory: buildOutputDirectory);
         var needsBuild = !request.BuildOnlyWhenMissing || !File.Exists(dllPath);
         if (request.NoBuild)
         {
             if (!File.Exists(dllPath))
             {
-                throw new ExperienceDatabaseSourceException(
-                    $"--no-build skips the experience project build, but the experience "
-                    + $"database DLL was not found at '{dllPath}'. Build the project first "
-                    + "or drop --no-build.");
+                throw ExperienceDatabaseSourceException.MissingNoBuildDll(dllPath);
             }
 
             return new ResolvedExperienceDatabase
@@ -60,7 +53,7 @@ public static class ExperienceDatabaseSource
 
         if (needsBuild)
         {
-            await ExperienceProjectBuilder.BuildAsync(projectPath, buildOutputDirectory, cancellationToken);
+            await ExperienceProjectBuilder.BuildAsync(projectFile: projectPath, outputDirectory: buildOutputDirectory, cancellationToken);
         }
 
         return new ResolvedExperienceDatabase
@@ -140,8 +133,31 @@ public sealed record ResolvedExperienceDatabase
 
 public sealed class ExperienceDatabaseSourceException : Exception
 {
-    public ExperienceDatabaseSourceException(string message)
+    public ExperienceDatabaseSourceException(string message, string? dllPath = null)
         : base(message)
     {
+        DllPath = dllPath;
+    }
+
+    public string? DllPath { get; }
+
+    internal static ExperienceDatabaseSourceException MissingDll(string dllPath)
+    {
+        var message = $"The experience database DLL was not found at '{dllPath}'.";
+        return new ExperienceDatabaseSourceException(message: message, dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseSourceException NotSpecified()
+    {
+        var message =
+            $"No experience database was specified. Pass --experience-database <dll>, pass --experience-project <csproj>, or set 'experienceProject' in {WorkspaceConfig.FileName}.";
+        return new ExperienceDatabaseSourceException(message);
+    }
+
+    internal static ExperienceDatabaseSourceException MissingNoBuildDll(string dllPath)
+    {
+        var message =
+            $"--no-build skips the experience project build, but the experience database DLL was not found at '{dllPath}'. Build the project first or drop --no-build.";
+        return new ExperienceDatabaseSourceException(message: message, dllPath: dllPath);
     }
 }

@@ -15,16 +15,25 @@ public sealed record RefreshReport(
     IReadOnlyList<string> Errors);
 
 /// <summary>
-/// Ingests per-folder <c>metadata.json</c> files into the sqlite store.
+/// Ingests per-folder <c>metadata.json</c> files into the SQLite store.
 /// Refresh is idempotent: a second run without folder changes writes nothing.
-/// Events are appended only when meaningful: state changes get a typed event,
-/// recruiter link or data changes get <c>recruiter_updated</c>, a lone note
-/// change gets <c>note</c>, and silent scalar syncs (title/company/url fixes)
-/// update the row without an event. Deleted folders keep their rows; no live
-/// watching exists yet (recorded limitation, fjw-w4u.3).
 /// </summary>
 public sealed class ApplicationIngestion
 {
+    private const string MetadataFileName = "metadata.json";
+
+    private sealed record FolderOutcome(
+        bool HasMetadata,
+        int Added,
+        int Updated,
+        int EventsAppended,
+        string? Error);
+
+    private sealed record RecruiterResolution(
+        RecruiterWrite? Write,
+        long? RecruiterId,
+        string? DisplayName);
+
     private readonly JobStore _store;
     private readonly ILogger<ApplicationIngestion> _logger;
 
@@ -60,7 +69,11 @@ public sealed class ApplicationIngestion
         foreach (var directory in directories)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var outcome = await RefreshFolderAsync(directory, root, refreshedAt, cancellationToken);
+            var outcome = await RefreshFolderAsync(
+                directory: directory,
+                root: root,
+                refreshedAt: refreshedAt,
+                cancellationToken: cancellationToken);
             if (outcome.HasMetadata)
             {
                 foldersWithMetadata += 1;
@@ -98,12 +111,9 @@ public sealed class ApplicationIngestion
     }
 
     /// <summary>
-    /// Applies a UI state transition through the file contract: patches the
-    /// folder's <c>metadata.json</c> to the new state, then runs a full
-    /// Refresh so the db row plus its event come from the single ingestion
-    /// path. The file stays the source of truth, so the change survives later
-    /// Refreshes by construction. Returns false when no row matches
-    /// <paramref name="key"/> or the folder has no metadata file.
+    /// Patches the folder's <c>metadata.json</c> to the new state and
+    /// re-ingests that folder under the write gate so the file remains the
+    /// single source of truth.
     /// </summary>
     public async Task<bool> TryUpdateStateAsync(
         string key,
@@ -111,13 +121,16 @@ public sealed class ApplicationIngestion
         string? note,
         CancellationToken cancellationToken)
     {
+        await _store.EnsureSchemaAsync(cancellationToken);
+        using var gate = await _store.AcquireWriteGateAsync(cancellationToken);
         var stored = await _store.FindApplicationByKeyAsync(key, cancellationToken);
         if (stored is null)
         {
             return false;
         }
 
-        var metadataPath = ResolveMetadataPath(stored.Folder);
+        var root = _store.ResolveApplicationsRoot();
+        var metadataPath = ResolveMetadataPath(root: root, folder: stored.Folder);
         if (metadataPath is null)
         {
             return false;
@@ -126,32 +139,40 @@ public sealed class ApplicationIngestion
         var json = await File.ReadAllTextAsync(metadataPath, cancellationToken);
         var wireName = state.ToWireName();
         var trimmedNote = NormalizeNote(note);
-        var patched = ApplicationMetadata.PatchStateJson(json, wireName, trimmedNote);
-        await WriteAtomicallyAsync(metadataPath, patched, cancellationToken);
+        var patched = ApplicationMetadata.PatchStateJson(
+            json: json,
+            stateWireName: wireName,
+            note: trimmedNote);
+        await WriteAtomicallyAsync(
+            metadataPath: metadataPath,
+            content: patched,
+            cancellationToken: cancellationToken);
         _logger.LogInformation(
-            "State for '{Folder}' set to '{State}' via metadata.json; re-ingesting.",
+            "State for '{Folder}' set to '{State}' via metadata.json; re-ingesting folder.",
             stored.Folder,
             wireName);
 
-        await RefreshAsync(cancellationToken);
+        var refreshedAt = DateTimeOffset.UtcNow.ToString("O");
+        await RefreshFileFolderAsync(
+            relativeFolder: stored.Folder,
+            metadataPath: metadataPath,
+            refreshedAt: refreshedAt,
+            cancellationToken: cancellationToken);
         return true;
     }
 
-    private string? ResolveMetadataPath(string folder)
+    private static string? ResolveMetadataPath(string root, string folder)
     {
-        var root = _store.ResolveApplicationsRoot();
-        var relative = folder.Replace('/', Path.DirectorySeparatorChar);
+        var relative = folder.Replace(oldChar: '/', newChar: Path.DirectorySeparatorChar);
         var combined = Path.Combine(root, relative);
         var fullFolder = Path.GetFullPath(combined);
-        var folderExists = Directory.Exists(fullFolder);
-        if (!folderExists)
+        if (!Directory.Exists(fullFolder))
         {
             return null;
         }
 
-        var metadataPath = Path.Combine(fullFolder, "metadata.json");
-        var metadataExists = File.Exists(metadataPath);
-        if (!metadataExists)
+        var metadataPath = Path.Combine(fullFolder, MetadataFileName);
+        if (!File.Exists(metadataPath))
         {
             return null;
         }
@@ -162,8 +183,7 @@ public sealed class ApplicationIngestion
     private static string? NormalizeNote(string? note)
     {
         var trimmed = note?.Trim();
-        var hasValue = !string.IsNullOrEmpty(trimmed);
-        if (!hasValue)
+        if (string.IsNullOrEmpty(trimmed))
         {
             return null;
         }
@@ -171,12 +191,6 @@ public sealed class ApplicationIngestion
         return trimmed;
     }
 
-    /// <summary>
-    /// Writes through a uniquely-named temp file in the same directory (same
-    /// filesystem, so the move stays atomic) and cleans it up when the write
-    /// or move fails. A fixed <c>.tmp</c> name would let two concurrent saves
-    /// of the same folder clobber each other's temp file.
-    /// </summary>
     private static async Task WriteAtomicallyAsync(
         string metadataPath,
         string content,
@@ -184,11 +198,18 @@ public sealed class ApplicationIngestion
     {
         var directory = Path.GetDirectoryName(metadataPath) ?? ".";
         var fileName = Path.GetFileName(metadataPath);
-        var temporaryPath = Path.Combine(directory, $"{fileName}.{Path.GetRandomFileName()}.tmp");
+        var randomName = Path.GetRandomFileName();
+        var temporaryPath = Path.Combine(directory, $"{fileName}.{randomName}.tmp");
         try
         {
-            await File.WriteAllTextAsync(temporaryPath, content, cancellationToken);
-            File.Move(temporaryPath, metadataPath, overwrite: true);
+            await File.WriteAllTextAsync(
+                path: temporaryPath,
+                contents: content,
+                cancellationToken: cancellationToken);
+            File.Move(
+                sourceFileName: temporaryPath,
+                destFileName: metadataPath,
+                overwrite: true);
         }
         catch
         {
@@ -225,21 +246,15 @@ public sealed class ApplicationIngestion
             Errors: []);
     }
 
-    private sealed record FolderOutcome(
-        bool HasMetadata,
-        int Added,
-        int Updated,
-        int EventsAppended,
-        string? Error);
-
     private async Task<FolderOutcome> RefreshFolderAsync(
         string directory,
         string root,
         string refreshedAt,
         CancellationToken cancellationToken)
     {
-        var relativeFolder = Path.GetRelativePath(root, directory).Replace('\\', '/');
-        var metadataPath = Path.Combine(directory, "metadata.json");
+        var relativePath = Path.GetRelativePath(relativeTo: root, path: directory);
+        var relativeFolder = relativePath.Replace(oldChar: '\\', newChar: '/');
+        var metadataPath = Path.Combine(directory, MetadataFileName);
         if (!File.Exists(metadataPath))
         {
             return new FolderOutcome(
@@ -252,7 +267,11 @@ public sealed class ApplicationIngestion
 
         try
         {
-            return await RefreshFileFolderAsync(relativeFolder, metadataPath, refreshedAt, cancellationToken);
+            return await RefreshFileFolderAsync(
+                relativeFolder: relativeFolder,
+                metadataPath: metadataPath,
+                refreshedAt: refreshedAt,
+                cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -273,7 +292,10 @@ public sealed class ApplicationIngestion
         CancellationToken cancellationToken)
     {
         var json = await File.ReadAllTextAsync(metadataPath, cancellationToken);
-        if (!ApplicationMetadata.TryParse(json, out var metadata, out var error))
+        if (!ApplicationMetadata.TryParse(
+            json: json,
+            metadata: out var metadata,
+            error: out var error))
         {
             return new FolderOutcome(
                 HasMetadata: true,
@@ -286,7 +308,11 @@ public sealed class ApplicationIngestion
         var existing = await _store.FindApplicationByFolderAsync(relativeFolder, cancellationToken);
         if (existing is null)
         {
-            var insertedEvents = await InsertFolderAsync(relativeFolder, metadata, refreshedAt, cancellationToken);
+            var insertedEvents = await InsertFolderAsync(
+                relativeFolder: relativeFolder,
+                metadata: metadata,
+                refreshedAt: refreshedAt,
+                cancellationToken: cancellationToken);
             return new FolderOutcome(
                 HasMetadata: true,
                 Added: 1,
@@ -295,7 +321,11 @@ public sealed class ApplicationIngestion
                 Error: null);
         }
 
-        var updatedEvents = await UpdateFolderAsync(existing, metadata, refreshedAt, cancellationToken);
+        var updatedEvents = await UpdateFolderAsync(
+            existing: existing,
+            metadata: metadata,
+            refreshedAt: refreshedAt,
+            cancellationToken: cancellationToken);
         if (updatedEvents is null)
         {
             return new FolderOutcome(
@@ -314,28 +344,36 @@ public sealed class ApplicationIngestion
             Error: null);
     }
 
-    /// <summary>Inserts a new application. Returns the number of events appended.</summary>
     private async Task<int> InsertFolderAsync(
         string relativeFolder,
         ApplicationMetadata metadata,
         string refreshedAt,
         CancellationToken cancellationToken)
     {
-        var candidate = BuildApplicationValues(relativeFolder, metadata, refreshedAt);
+        var candidate = BuildApplicationValues(
+            relativeFolder: relativeFolder,
+            metadata: metadata,
+            createdAt: refreshedAt);
         var resolution = await ResolveRecruiterAsync(metadata.Recruiter, cancellationToken);
-        candidate = candidate with { RecruiterId = resolution.RecruiterId };
-        var events = new List<PendingEvent>();
-        events.Add(new PendingEvent(
-            Type: "added",
-            OccurredAt: refreshedAt,
-            Note: null,
-            PayloadJson: null));
-        if (candidate.State != ApplicationState.Added.ToWireName())
+        candidate = candidate with
+        {
+            RecruiterId = resolution.RecruiterId,
+        };
+        var events = new List<PendingEvent>
+        {
+            new(
+                Type: "added",
+                OccurredAt: refreshedAt,
+                Note: null,
+                PayloadJson: null),
+        };
+        var addedWireName = ApplicationState.Added.ToWireName();
+        if (!string.Equals(a: candidate.State, b: addedWireName, comparisonType: StringComparison.Ordinal))
         {
             var state = ParseState(candidate.State);
-            var payload = StateChangePayload(from: ApplicationState.Added.ToWireName(), to: candidate.State);
+            var payload = StateChangePayload(from: addedWireName, to: candidate.State);
             events.Add(new PendingEvent(
-                Type: EventTypeForStateChange(state),
+                Type: state.ToEventType(),
                 OccurredAt: refreshedAt,
                 Note: candidate.StateNote,
                 PayloadJson: payload));
@@ -351,20 +389,21 @@ public sealed class ApplicationIngestion
         return events.Count;
     }
 
-    /// <summary>
-    /// Updates an existing application when anything differs. Returns null
-    /// when the run was a no-op, else the number of events appended (scalar
-    /// syncs may update the row with zero events).
-    /// </summary>
     private async Task<int?> UpdateFolderAsync(
         StoredApplication existing,
         ApplicationMetadata metadata,
         string refreshedAt,
         CancellationToken cancellationToken)
     {
-        var candidate = BuildApplicationValues(existing.Folder, metadata, existing.CreatedAt);
+        var candidate = BuildApplicationValues(
+            relativeFolder: existing.Folder,
+            metadata: metadata,
+            createdAt: existing.CreatedAt);
         var resolution = await ResolveRecruiterAsync(metadata.Recruiter, cancellationToken);
-        candidate = candidate with { RecruiterId = resolution.RecruiterId };
+        candidate = candidate with
+        {
+            RecruiterId = resolution.RecruiterId,
+        };
         var current = CurrentValues(existing);
         var rowChanged = candidate != current;
         if (!rowChanged)
@@ -375,7 +414,11 @@ public sealed class ApplicationIngestion
             }
         }
 
-        var events = BuildUpdateEvents(candidate, current, resolution, refreshedAt);
+        var events = BuildUpdateEvents(
+            candidate: candidate,
+            current: current,
+            resolution: resolution,
+            refreshedAt: refreshedAt);
         var batch = new FolderWriteBatch(
             ApplicationIsNew: false,
             ApplicationId: existing.Id,
@@ -386,40 +429,52 @@ public sealed class ApplicationIngestion
         return events.Count;
     }
 
-    private List<PendingEvent> BuildUpdateEvents(
+    private static List<PendingEvent> BuildUpdateEvents(
         ApplicationValues candidate,
         ApplicationValues current,
         RecruiterResolution resolution,
         string refreshedAt)
     {
         var events = new List<PendingEvent>();
-        var stateChanged = !string.Equals(candidate.State, current.State, StringComparison.Ordinal);
+        var stateChanged = !string.Equals(
+            a: candidate.State,
+            b: current.State,
+            comparisonType: StringComparison.Ordinal);
         if (stateChanged)
         {
             var state = ParseState(candidate.State);
             var payload = StateChangePayload(from: current.State, to: candidate.State);
             events.Add(new PendingEvent(
-                Type: EventTypeForStateChange(state),
+                Type: state.ToEventType(),
                 OccurredAt: refreshedAt,
                 Note: candidate.StateNote,
                 PayloadJson: payload));
             return events;
         }
 
-        var linkChanged = candidate.RecruiterId != current.RecruiterId;
-        if (linkChanged)
+        if (candidate.RecruiterId != current.RecruiterId)
         {
-            events.Add(RecruiterLinkEvent(candidate, resolution, refreshedAt));
+            var linkEvent = RecruiterLinkEvent(
+                candidate: candidate,
+                resolution: resolution,
+                refreshedAt: refreshedAt);
+            events.Add(linkEvent);
             return events;
         }
 
         if (resolution.Write is not null)
         {
-            events.Add(RecruiterDataEvent(resolution.DisplayName, refreshedAt));
+            var dataEvent = RecruiterDataEvent(
+                recruiterDisplayName: resolution.DisplayName,
+                refreshedAt: refreshedAt);
+            events.Add(dataEvent);
             return events;
         }
 
-        var noteChanged = !string.Equals(candidate.StateNote, current.StateNote, StringComparison.Ordinal);
+        var noteChanged = !string.Equals(
+            a: candidate.StateNote,
+            b: current.StateNote,
+            comparisonType: StringComparison.Ordinal);
         if (noteChanged)
         {
             events.Add(new PendingEvent(
@@ -432,12 +487,6 @@ public sealed class ApplicationIngestion
         return events;
     }
 
-    /// <summary>
-    /// Builds the link-change event. A null recruiter id only means "removed"
-    /// when no recruiter write is pending: a brand-new recruiter resolves to a
-    /// null id until its row is inserted by the batch, but the folder ends up
-    /// linked, so that transition reports "linked".
-    /// </summary>
     private static PendingEvent RecruiterLinkEvent(
         ApplicationValues candidate,
         RecruiterResolution resolution,
@@ -490,20 +539,6 @@ public sealed class ApplicationIngestion
             PayloadJson: null);
     }
 
-    /// <summary>
-    /// Resolved recruiter linkage for one folder: an optional store write,
-    /// the recruiter id the application row takes, and a display name for
-    /// event notes. A present block with no stored match inserts; a match
-    /// with new details merge-fills the shared row; an absent block unlinks
-    /// (null id).
-    /// </summary>
-    private sealed record RecruiterResolution(RecruiterWrite? Write, long? RecruiterId, string? DisplayName);
-
-    /// <summary>
-    /// Resolves the recruiter block. Fill-only merge keeps the stored shared
-    /// value whenever it is non-empty, so the first non-empty value wins and
-    /// later Refreshes stay no-ops even when sibling folders disagree.
-    /// </summary>
     private async Task<RecruiterResolution> ResolveRecruiterAsync(
         RecruiterMetadata? recruiter,
         CancellationToken cancellationToken)
@@ -543,7 +578,7 @@ public sealed class ApplicationIngestion
             ProfileUrl: stored.ProfileUrl,
             Location: stored.Location,
             Notes: stored.Notes);
-        var merged = MergeRecruiter(current, values);
+        var merged = MergeRecruiter(current: current, incoming: values);
         if (merged == current)
         {
             return new RecruiterResolution(Write: null, RecruiterId: stored.Id, DisplayName: displayName);
@@ -553,12 +588,6 @@ public sealed class ApplicationIngestion
         return new RecruiterResolution(Write: update, RecruiterId: stored.Id, DisplayName: displayName);
     }
 
-    /// <summary>
-    /// Matches by name among recruiters without a profile url. This both
-    /// dedups url-less blocks across sibling folders and upgrades an existing
-    /// url-less row when an agent later finds the LinkedIn url: the fill-only
-    /// merge fills the url in place instead of inserting a duplicate row.
-    /// </summary>
     private async Task<StoredRecruiter?> FindRecruiterByNameMatchAsync(
         RecruiterValues values,
         CancellationToken cancellationToken)
@@ -568,7 +597,13 @@ public sealed class ApplicationIngestion
             return null;
         }
 
-        return await _store.FindRecruiterByNameAsync(values.Name, cancellationToken);
+        var recruiter = await _store.FindRecruiterByNameAsync(values.Name, cancellationToken);
+        if (recruiter is not null)
+        {
+            return recruiter;
+        }
+
+        return null;
     }
 
     private static string? DisplayName(RecruiterValues values)
@@ -583,11 +618,11 @@ public sealed class ApplicationIngestion
 
     private static RecruiterValues MergeRecruiter(RecruiterValues current, RecruiterValues incoming)
     {
-        var name = SelectValue(incoming.Name, current.Name);
-        var title = SelectValue(incoming.Title, current.Title);
-        var profileUrl = SelectValue(incoming.ProfileUrl, current.ProfileUrl);
-        var location = SelectValue(incoming.Location, current.Location);
-        var notes = SelectValue(incoming.Notes, current.Notes);
+        var name = SelectValue(incoming: incoming.Name, current: current.Name);
+        var title = SelectValue(incoming: incoming.Title, current: current.Title);
+        var profileUrl = SelectValue(incoming: incoming.ProfileUrl, current: current.ProfileUrl);
+        var location = SelectValue(incoming: incoming.Location, current: current.Location);
+        var notes = SelectValue(incoming: incoming.Notes, current: current.Notes);
         return new RecruiterValues(
             Name: name ?? string.Empty,
             Title: title,
@@ -603,7 +638,12 @@ public sealed class ApplicationIngestion
             return current;
         }
 
-        return incoming;
+        if (incoming is not null)
+        {
+            return incoming;
+        }
+
+        return null;
     }
 
     private static ApplicationValues BuildApplicationValues(
@@ -611,7 +651,8 @@ public sealed class ApplicationIngestion
         ApplicationMetadata metadata,
         string createdAt)
     {
-        var nr = metadata.Nr ?? PrefixNumber(Path.GetFileName(relativeFolder));
+        var folderName = Path.GetFileName(relativeFolder);
+        var nr = metadata.Nr ?? PrefixNumber(folderName);
         return new ApplicationValues(
             Folder: relativeFolder,
             Nr: nr,
@@ -656,42 +697,7 @@ public sealed class ApplicationIngestion
 
     private static string StateChangePayload(string from, string to)
     {
-        return JsonSerializer.Serialize(new { from = from, to = to });
-    }
-
-    private static string EventTypeForStateChange(ApplicationState state)
-    {
-        if (state == ApplicationState.Generated)
-        {
-            return "generated";
-        }
-
-        if (state == ApplicationState.Sent)
-        {
-            return "sent";
-        }
-
-        if (state == ApplicationState.FollowedUp)
-        {
-            return "followed-up";
-        }
-
-        if (state == ApplicationState.Interview)
-        {
-            return "interview";
-        }
-
-        if (state == ApplicationState.Rejection)
-        {
-            return "rejection";
-        }
-
-        if (state == ApplicationState.Closed)
-        {
-            return "closed";
-        }
-
-        return "state_changed";
+        return JsonSerializer.Serialize(new StateChangeEventPayload(From: from, To: to));
     }
 
     private static string? PrefixNumber(string folderName)
@@ -710,4 +716,8 @@ public sealed class ApplicationIngestion
 
         return null;
     }
+
+    private sealed record StateChangeEventPayload(
+        [property: System.Text.Json.Serialization.JsonPropertyName("from")] string From,
+        [property: System.Text.Json.Serialization.JsonPropertyName("to")] string To);
 }

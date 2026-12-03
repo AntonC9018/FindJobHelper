@@ -12,25 +12,29 @@ public sealed class LatexBinaryDirectoryResolverTests
 
         var result = LatexBinaryDirectoryResolver.Resolve(fixture.Directory);
 
-        Assert.Equal("--latex-bin-directory", result.SelectionSource);
-        Assert.Equal(Path.GetFullPath(fixture.Directory), result.Directory);
-        Assert.Equal(fixture.Latexmk, result.Paths.Latexmk);
-        Assert.Equal(fixture.XeLatex, result.Paths.XeLatex);
+        Assert.Equal(expected: "--latex-bin-directory", actual: result.SelectionSource);
+        Assert.Equal(expected: Path.GetFullPath(fixture.Directory), actual: result.Directory);
+        Assert.Equal(expected: fixture.Latexmk, actual: result.Paths.Latexmk);
+        Assert.Equal(expected: fixture.XeLatex, actual: result.Paths.XeLatex);
     }
 
     [Fact]
     public void CommandLineDirectoryRejectsMixedOrMissingTools()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"fjh-latex-{Guid.NewGuid():N}");
+        var tempRoot = Path.GetTempPath();
+        var directoryName = $"fjh-latex-{Guid.NewGuid():N}";
+        var directory = Path.Combine(tempRoot, directoryName);
         Directory.CreateDirectory(directory);
         try
         {
-            File.WriteAllText(Path.Combine(directory, ExecutableName("latexmk")), string.Empty);
+            var latexmkName = ExecutableName("latexmk");
+            var latexmkPath = Path.Combine(directory, latexmkName);
+            File.WriteAllText(path: latexmkPath, contents: string.Empty);
 
-            var exception = Assert.Throws<InvalidOperationException>(
+            var exception = Assert.Throws<LatexBinaryDirectoryResolutionException>(
                 () => LatexBinaryDirectoryResolver.Resolve(directory));
 
-            Assert.Contains("both latexmk and xelatex", exception.Message, StringComparison.Ordinal);
+            Assert.Contains(expectedSubstring: "both latexmk and xelatex", actualString: exception.Message, StringComparison.Ordinal);
         }
         finally
         {
@@ -63,19 +67,28 @@ public sealed class LatexBinaryDirectoryResolverTests
         throw new InvalidOperationException("Repository root not found.");
     }
 
-    private static string ExecutableName(string name) =>
-        OperatingSystem.IsWindows() ? name + ".exe" : name;
+    private static string ExecutableName(string name)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return $"{name}.exe";
+        }
+
+        return name;
+    }
 
     private sealed class ExecutableDirectoryFixture : IDisposable
     {
         public ExecutableDirectoryFixture()
         {
-            Directory = Path.Combine(Path.GetTempPath(), $"fjh-latex-{Guid.NewGuid():N}");
+            var tempRoot = Path.GetTempPath();
+            var directoryName = $"fjh-latex-{Guid.NewGuid():N}";
+            Directory = Path.Combine(tempRoot, directoryName);
             System.IO.Directory.CreateDirectory(Directory);
             Latexmk = Path.Combine(Directory, ExecutableName("latexmk"));
             XeLatex = Path.Combine(Directory, ExecutableName("xelatex"));
-            File.WriteAllText(Latexmk, string.Empty);
-            File.WriteAllText(XeLatex, string.Empty);
+            File.WriteAllText(path: Latexmk, contents: string.Empty);
+            File.WriteAllText(path: XeLatex, contents: string.Empty);
         }
 
         public string Directory { get; }

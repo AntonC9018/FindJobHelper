@@ -38,6 +38,10 @@ public sealed class RichTextFactory
         return Styled(text, StyleFlags.Code);
     }
 
+    [SuppressMessage(
+        category: "CodingRules",
+        checkId: "CR1001",
+        Justification = "User-facing rich-text DSL overloads for plain text, interpolated rich text, and rich-text nodes; [InterpolatedStringHandler] cannot replace string.")]
     public static Href Href(string url, string rt)
     {
         return Href(url, new PlainText
@@ -46,17 +50,25 @@ public sealed class RichTextFactory
         });
     }
 
+    [SuppressMessage(
+        category: "CodingRules",
+        checkId: "CR1001",
+        Justification = "User-facing rich-text DSL overloads for plain text, interpolated rich text, and rich-text nodes; [InterpolatedStringHandler] cannot replace string.")]
     public static Href Href(string url, RichTextInterpolatedStringHandler rt)
     {
         var ret = Href(url, rt.Build());
         return ret;
     }
 
+    [SuppressMessage(
+        category: "CodingRules",
+        checkId: "CR1001",
+        Justification = "User-facing rich-text DSL overloads for plain text, interpolated rich text, and rich-text nodes; [InterpolatedStringHandler] cannot replace string.")]
     public static Href Href(string url, IRichTextNode text)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
-            throw new ArgumentException($"The given url '{url}' must be a valid url");
+            throw InvalidRichTextUrlException.Create(url);
         }
         return new()
         {
@@ -213,8 +225,8 @@ public sealed class RichTextVisitationMapBuilder
         _unhandled = other._unhandled;
         _each = other._each;
         _impls = other._impls.ToDictionary(
-            static x => x.Key,
-            static x => new Impl
+            keySelector: static x => x.Key,
+            elementSelector: static x => new Impl
             {
                 Default = x.Value.Default,
                 GetChildren = x.Value.GetChildren,
@@ -297,7 +309,7 @@ public sealed class RichTextVisitationMapBuilder
         var unhandled = _unhandled ?? (static (a, b) =>
         {
             _ = b;
-            throw new InvalidOperationException($"Unhandled type {a.GetType()}");
+            throw UnhandledRichTextNodeException.Create(a.GetType());
         });
         return new(unhandled, Ret().ToFrozenDictionary());
 
@@ -498,7 +510,7 @@ public sealed class VisitationContextData()
         _ = ref GetRef(key.Value, out bool exists);
         if (exists)
         {
-            throw new InvalidOperationException($"Cannot reset key '{key.Value.Value}' that has not been added!");
+            throw VisitationContextKeyException.Create(key.Value.Value);
         }
         AddRef(key.Value) = value;
     }
@@ -507,7 +519,7 @@ public sealed class VisitationContextData()
         ref var x = ref GetRef(key.Value, out bool exists);
         if (!exists)
         {
-            throw new InvalidOperationException($"Cannot reset key '{key.Value.Value}' that has not been added!");
+            throw VisitationContextKeyException.Create(key.Value.Value);
         }
         x = value;
     }
@@ -516,7 +528,7 @@ public sealed class VisitationContextData()
         ref object? obj = ref GetRef(key.Value, out bool exists);
         if (!exists)
         {
-            throw new InvalidOperationException($"Cannot reset key '{key.Value.Value}' that has not been added!");
+            throw VisitationContextKeyException.Create(key.Value.Value);
         }
         return (T) obj!;
     }
@@ -664,7 +676,8 @@ public static class MarkdownConverter
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(value);
 
-        var fence = new Repeat("`", GetLongestBacktickRun(value) + 1);
+        var fenceLength = GetLongestBacktickRun(value) + 1;
+        var fence = new Repeat("`", fenceLength);
         var needsPadding = NeedsCodeSpanPadding(value);
 
         output.Append($"{fence}");
@@ -723,7 +736,12 @@ public static class MarkdownConverter
                 return false;
             }
 
-            return !value.AsSpan().Trim().IsEmpty;
+            if (!value.AsSpan().Trim().IsEmpty)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 
@@ -808,5 +826,56 @@ public static class MarkdownConverter
 
             current = current[(until + 1) ..];
         }
+    }
+}
+
+internal sealed class InvalidRichTextUrlException : ArgumentException
+{
+    private InvalidRichTextUrlException(string url, string message)
+        : base(message)
+    {
+        Url = url;
+    }
+
+    public string Url { get; }
+
+    public static InvalidRichTextUrlException Create(string url)
+    {
+        var message = $"The given url '{url}' must be a valid url";
+        return new(url: url, message: message);
+    }
+}
+
+internal sealed class UnhandledRichTextNodeException : InvalidOperationException
+{
+    private UnhandledRichTextNodeException(Type nodeType, string message)
+        : base(message)
+    {
+        NodeType = nodeType;
+    }
+
+    public Type NodeType { get; }
+
+    public static UnhandledRichTextNodeException Create(Type nodeType)
+    {
+        var message = $"Unhandled type {nodeType}";
+        return new(nodeType: nodeType, message: message);
+    }
+}
+
+internal sealed class VisitationContextKeyException : InvalidOperationException
+{
+    private VisitationContextKeyException(string keyName, string message)
+        : base(message)
+    {
+        KeyName = keyName;
+    }
+
+    public string KeyName { get; }
+
+    public static VisitationContextKeyException Create(string keyName)
+    {
+        var message = $"Cannot reset key '{keyName}' that has not been added!";
+        return new(keyName: keyName, message: message);
     }
 }

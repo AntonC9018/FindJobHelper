@@ -2,6 +2,12 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
+      "Anton.CodingRules": {
+        "type": "Direct",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "4jeXkQMd/GO9EXWThxLQiMhZ51qqDwGGRKdtM/Py9okX2dNstG25y79e3oiLkfMloJvEyb0pgw2XaJ7v3UW+hg=="
+      },
       "CodegenCS.Core": {
         "type": "Direct",
         "requested": "[3.5.0, )",

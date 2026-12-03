@@ -64,13 +64,28 @@ internal sealed class ExperienceDatabaseAssemblyLoadContext : AssemblyLoadContex
             var simpleName = assembly.GetName().Name;
             if (simpleName is null)
             {
-                throw new InvalidOperationException(
-                    $"Shared assembly '{assembly.FullName}' has no simple name.");
+                throw new SharedAssemblyNameMissingException(assembly.FullName);
             }
 
             result.Add(simpleName, assembly);
         }
 
         return result;
+    }
+
+    private sealed class SharedAssemblyNameMissingException : InvalidOperationException
+    {
+        public SharedAssemblyNameMissingException(string? assemblyFullName)
+            : base(FormatMessage(assemblyFullName))
+        {
+            AssemblyFullName = assemblyFullName;
+        }
+
+        public string? AssemblyFullName { get; }
+
+        private static string FormatMessage(string? assemblyFullName)
+        {
+            return $"Shared assembly '{assemblyFullName}' has no simple name.";
+        }
     }
 }

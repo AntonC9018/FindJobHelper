@@ -31,10 +31,10 @@ internal readonly record struct LatexProgressMarkerId
         }
         if (value is <= 0 or > MaximumValue)
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(value),
-                value,
-                $"The LaTeX progress marker value must be between 1 and {MaximumValue}.");
+            throw InvalidLatexProgressMarkerValueException.Create(
+                paramName: nameof(value),
+                actualValue: value,
+                maximumValue: MaximumValue);
         }
 
         Category = category;
@@ -122,7 +122,10 @@ internal static class LatexProgressMarkerProtocol
     public static string RenderTypeout(
         LatexProgressMarkerEvent markerEvent,
         LatexProgressMarkerId markerId)
-        => $@"\typeout{{{FormatLogLine(markerEvent, markerId)}}}";
+    {
+        var logLine = FormatLogLine(markerEvent, markerId);
+        return $@"\typeout{{{logLine}}}";
+    }
 
     public static string FormatLogLine(
         LatexProgressMarkerEvent markerEvent,
@@ -169,5 +172,33 @@ internal static class LatexProgressMarkerProtocol
                 markerEvent,
                 "The LaTeX progress marker event is invalid."),
         };
+    }
+}
+
+internal sealed class InvalidLatexProgressMarkerValueException : ArgumentOutOfRangeException
+{
+    private InvalidLatexProgressMarkerValueException(
+        string paramName,
+        int actualValue,
+        int maximumValue,
+        string message)
+        : base(paramName, actualValue, message)
+    {
+        MaximumValue = maximumValue;
+    }
+
+    public int MaximumValue { get; }
+
+    public static InvalidLatexProgressMarkerValueException Create(
+        string paramName,
+        int actualValue,
+        int maximumValue)
+    {
+        var message = $"The LaTeX progress marker value must be between 1 and {maximumValue}.";
+        return new(
+            paramName: paramName,
+            actualValue: actualValue,
+            maximumValue: maximumValue,
+            message: message);
     }
 }

@@ -41,8 +41,8 @@ public sealed record LatexExecutionOptions
         if (Requirements.Any(static requirement => requirement is null))
         {
             throw new ArgumentException(
-                "LaTeX requirements cannot contain null.",
-                nameof(requirements));
+                message: "LaTeX requirements cannot contain null.",
+                paramName: nameof(requirements));
         }
 
         SetupCommandHint = string.IsNullOrWhiteSpace(setupCommandHint)
@@ -167,8 +167,10 @@ public static class CvFailurePresenter
         };
     }
 
-    private static InvalidOperationException Unsupported(object value) => new(
-        $"Unsupported result implementation '{value.GetType().FullName}'.");
+    private static InvalidOperationException Unsupported(object value)
+    {
+        return UnsupportedResultImplementationException.UnsupportedResult(value);
+    }
 
     private static CvFailurePresentation General(string message) =>
         new(message, CvFailureDisposition.General);
@@ -200,58 +202,64 @@ public static class CvFailurePresenter
         var guidance = failure.ExecutionOptions.SetupCommandHint is null
             ? "Make sure all LaTeX dependencies are installed, then retry."
             : $"Make sure all LaTeX dependencies are installed, run {failure.ExecutionOptions.SetupCommandHint}, then retry.";
-        return $"Missing LaTeX requirement '{requirement}' during {phase}. {failure.Diagnostic} "
-            + $"Diagnostics: {failure.DiagnosticDirectory}. {guidance}";
+        return $"Missing LaTeX requirement '{requirement}' during {phase}. {failure.Diagnostic} Diagnostics: {failure.DiagnosticDirectory}. {guidance}";
     }
 
     private static string Format(LatexCompilationFailure failure) =>
         $"LaTeX execution failed during {failure.Phase}: {failure.Diagnostic} Diagnostics: {failure.DiagnosticDirectory}.";
 
-    private static string Format(IMeasurementLayoutFailure failure) => failure switch
+    private static string Format(IMeasurementLayoutFailure failure)
     {
-        FixedContentLayoutFailure => CvMetadataOverflowException.ErrorMessage,
-        RequiredHeadingLayoutFailure value =>
-            new RequiredExperienceHeadingLayoutException(value.Heading, value.RejectionReason).Message,
-        RequiredItemLayoutFailure value =>
-            new RequiredExperienceItemLayoutException(
-                value.ExperienceTitle,
-                value.ItemText,
-                value.RejectionReason).Message,
-        SelectionCommitLayoutFailure value => value.Reason,
-        PredictedPageCountLayoutFailure value =>
-            new PredictedPageCountMismatchException(
-                value.ConfiguredPageCount,
-                value.PredictedPageCount).Message,
-        PageLayoutUnderfillFailure value => FormatPageLayoutUnderfill(value),
-        _ => throw Unsupported(failure),
-    };
+        return failure switch
+        {
+            FixedContentLayoutFailure => CvMetadataOverflowException.ErrorMessage,
+            RequiredHeadingLayoutFailure value =>
+                new RequiredExperienceHeadingLayoutException(heading: value.Heading, rejectionReason: value.RejectionReason).Message,
+            RequiredItemLayoutFailure value =>
+                new RequiredExperienceItemLayoutException(
+                    experienceTitle: value.ExperienceTitle,
+                    itemText: value.ItemText,
+                    rejectionReason: value.RejectionReason).Message,
+            SelectionCommitLayoutFailure value => value.Reason,
+            PredictedPageCountLayoutFailure value =>
+                new PredictedPageCountMismatchException(
+                    configuredPageCount: value.ConfiguredPageCount,
+                    predictedPageCount: value.PredictedPageCount).Message,
+            PageLayoutUnderfillFailure value => FormatPageLayoutUnderfill(value),
+            _ => throw Unsupported(failure),
+        };
+    }
 
     private static string FormatPageLayoutUnderfill(PageLayoutUnderfillFailure failure)
     {
         var sections = string.Join(
             ", ",
             failure.AssignedSections.Select(static section => section.ToDisplayString()));
-        return $"Explicit layout block {failure.ConfiguredPages} ({sections}) requires {failure.RequiredPageCount} page(s), "
-            + $"but its selected section content naturally occupies {failure.NaturallyOccupiedPageCount} page(s). "
-            + "Explicit layouts are not padded with blank pages.";
+        return $"Explicit layout block {failure.ConfiguredPages} ({sections}) requires {failure.RequiredPageCount} page(s), but its selected section content naturally occupies {failure.NaturallyOccupiedPageCount} page(s). Explicit layouts are not padded with blank pages.";
     }
 
-    private static string Format(IRenderLayoutFailure failure) => failure switch
+    private static string Format(IRenderLayoutFailure failure)
     {
-        MetadataOverflowFailure => CvMetadataOverflowException.ErrorMessage,
-        SectionOverflowFailure value => new CvSectionPageOverflowException(value.Section).Message,
-        EventOverflowFailure value => new CvEventPageOverflowException(value.Section, value.Event).Message,
-        _ => throw Unsupported(failure),
-    };
+        return failure switch
+        {
+            MetadataOverflowFailure => CvMetadataOverflowException.ErrorMessage,
+            SectionOverflowFailure value => new CvSectionPageOverflowException(value.Section).Message,
+            EventOverflowFailure value => new CvEventPageOverflowException(sectionLabel: value.Section, eventLabel: value.Event).Message,
+            _ => throw Unsupported(failure),
+        };
+    }
 
-    private static string Format(IRenderValidationFailure failure) => failure switch
+    private static string Format(IRenderValidationFailure failure)
     {
-        PageCountUnavailableFailure value => new RenderedPageCountUnavailableException(value.RequiredPageCount).Message,
-        PageCountMismatchFailure value => new RenderedPageCountMismatchException(value.RequiredPageCount, value.RenderedPageCount).Message,
-        PageLayoutMismatchFailure value => new RenderedPageLayoutMismatchException(value.Details).Message,
-        MissingPdfFailure => new CvPdfNotProducedException().Message,
-        _ => throw Unsupported(failure),
-    };
+        return failure switch
+        {
+            PageCountUnavailableFailure value => new RenderedPageCountUnavailableException(value.RequiredPageCount).Message,
+            PageCountMismatchFailure value => new RenderedPageCountMismatchException(configuredPageCount: value.RequiredPageCount, renderedPageCount: value.RenderedPageCount).Message,
+            PageLayoutMismatchFailure value => new RenderedPageLayoutMismatchException(value.Details).Message,
+            MissingPdfFailure => new CvPdfNotProducedException().Message,
+            _ => throw Unsupported(failure),
+        };
+    }
 }
 
 internal static partial class LatexFailureClassifier
@@ -286,8 +294,8 @@ internal static partial class LatexFailureClassifier
         return new(
             requirement,
             phase,
-            exception.Message,
-            diagnosticDirectory,
+            diagnostic: exception.Message,
+            diagnosticDirectory: diagnosticDirectory,
             options);
 
         static bool MatchesExecutable(
@@ -300,10 +308,15 @@ internal static partial class LatexFailureClassifier
             }
 
             var configuredName = Path.GetFileNameWithoutExtension(executable.Name.Value);
-            return string.Equals(
-                configuredName,
-                normalizedExecutableName,
-                StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(
+                    configuredName,
+                    normalizedExecutableName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 
@@ -342,8 +355,8 @@ internal static partial class LatexFailureClassifier
         return new(
             first.Requirement,
             phase,
-            first.Diagnostic,
-            diagnosticDirectory,
+            diagnostic: first.Diagnostic,
+            diagnosticDirectory: diagnosticDirectory,
             options);
 
         static string GetBabelLanguage(Match match)
@@ -361,10 +374,15 @@ internal static partial class LatexFailureClassifier
                 return false;
             }
 
-            return string.Equals(
-                file.FileName.Value,
-                value,
-                StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(
+                    file.FileName.Value,
+                    value,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         static bool MatchesBabelLanguage(ILatexRequirement requirement, string value)
@@ -374,10 +392,15 @@ internal static partial class LatexFailureClassifier
                 return false;
             }
 
-            return string.Equals(
-                language.LanguageName.Value,
-                value,
-                StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(
+                    language.LanguageName.Value,
+                    value,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return false;
         }
 
     }
@@ -410,7 +433,39 @@ internal static partial class LatexFailureClassifier
     public static string FirstDiagnostic(string log, string fallback)
     {
         var match = FatalDiagnosticRegex().Match(log);
-        return match.Success ? match.Value.Trim() : fallback;
+        if (match.Success)
+        {
+            return match.Value.Trim();
+        }
+
+        return fallback;
+    }
+}
+
+internal sealed class UnsupportedResultImplementationException : InvalidOperationException
+{
+    private UnsupportedResultImplementationException(
+        Type resultType,
+        string message)
+        : base(message)
+    {
+        ResultType = resultType;
+    }
+
+    public Type ResultType { get; }
+
+    public static UnsupportedResultImplementationException UnsupportedResult(object value)
+    {
+        var resultType = value.GetType();
+        var message = $"Unsupported result implementation '{resultType.FullName}'.";
+        return new(resultType: resultType, message: message);
+    }
+
+    public static UnsupportedResultImplementationException UnsupportedMeasurementRunnerResult(object value)
+    {
+        var resultType = value.GetType();
+        var message = $"Unsupported measurement runner result implementation '{resultType.FullName}'.";
+        return new(resultType: resultType, message: message);
     }
 }
 

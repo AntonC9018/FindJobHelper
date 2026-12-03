@@ -46,8 +46,8 @@ internal static class RepositoryLatexTestEnvironment
         {
             updatedPath = $"{binDirectory}{Path.PathSeparator}{path}";
         }
-        Environment.SetEnvironmentVariable("PATH", updatedPath);
-        Environment.SetEnvironmentVariable("FONTCONFIG_FILE", fontconfigFile);
+        Environment.SetEnvironmentVariable(variable: "PATH", value: updatedPath);
+        Environment.SetEnvironmentVariable(variable: "FONTCONFIG_FILE", value: fontconfigFile);
     }
 
     private static string? FindRepositoryRoot()
@@ -66,11 +66,30 @@ internal static class RepositoryLatexTestEnvironment
     }
 
     private static bool IsLatexBinDirectory(string directory)
-        => File.Exists(Path.Combine(directory, "latexmk"))
-            && File.Exists(Path.Combine(directory, "xelatex"));
+    {
+        return File.Exists(Path.Combine(directory, "latexmk"))
+                && File.Exists(Path.Combine(directory, "xelatex"));
+    }
 
     private static InvalidOperationException IncompleteInstallation(string repositoryRoot)
-        => new(
-            $"The repository-local LaTeX installation is incomplete. "
-            + $"Run {Path.Combine(repositoryRoot, "scripts", "setup-tests.sh")} and retry.");
+    {
+        var setupScriptPath = Path.Combine(repositoryRoot, "scripts", "setup-tests.sh");
+        return new IncompleteRepositoryLatexInstallationException(setupScriptPath);
+    }
+
+    private sealed class IncompleteRepositoryLatexInstallationException : InvalidOperationException
+    {
+        public IncompleteRepositoryLatexInstallationException(string setupScriptPath)
+            : base(FormatMessage(setupScriptPath))
+        {
+            SetupScriptPath = setupScriptPath;
+        }
+
+        public string SetupScriptPath { get; }
+
+        private static string FormatMessage(string setupScriptPath)
+        {
+            return $"The repository-local LaTeX installation is incomplete. Run {setupScriptPath} and retry.";
+        }
+    }
 }

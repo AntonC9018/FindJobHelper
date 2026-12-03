@@ -27,10 +27,12 @@ public readonly record struct CvPageCount
     public static CvPageCount Exact(int count) => new(count);
 
     public override string ToString()
-        => ExactCount switch
+    {
+        return ExactCount switch
         {
             1 => "Exactly 1 page",
             { } count => $"Exactly {count} pages",
             null => "Unrestricted page count",
         };
+    }
 }

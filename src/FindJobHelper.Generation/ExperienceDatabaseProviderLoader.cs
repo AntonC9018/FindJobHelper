@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security;
@@ -13,7 +14,7 @@ public static class ExperienceDatabaseProviderLoader
         try
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
-            fullPath = Path.GetFullPath(path, Environment.CurrentDirectory);
+            fullPath = Path.GetFullPath(path: path, basePath: Environment.CurrentDirectory);
         }
         catch (Exception ex) when (
             ex is ArgumentException
@@ -22,9 +23,9 @@ public static class ExperienceDatabaseProviderLoader
                 or SecurityException
                 or UnauthorizedAccessException)
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                "The experience database DLL path is invalid.",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.InvalidPath(
+                dllPath: path,
+                innerException: ex);
         }
 
         if (!string.Equals(
@@ -32,14 +33,12 @@ public static class ExperienceDatabaseProviderLoader
                 ".dll",
                 StringComparison.OrdinalIgnoreCase))
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database path must have a .dll extension: '{fullPath}'.");
+            throw ExperienceDatabaseProviderLoadException.WrongExtension(fullPath);
         }
 
         if (!File.Exists(fullPath))
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL was not found: '{fullPath}'.");
+            throw ExperienceDatabaseProviderLoadException.NotFound(fullPath);
         }
 
         ExperienceDatabaseAssemblyLoadContext? loadContext = null;
@@ -52,37 +51,38 @@ public static class ExperienceDatabaseProviderLoader
         catch (BadImageFormatException ex)
         {
             loadContext?.Unload();
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL is not a valid .NET assembly: '{fullPath}'.",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.InvalidAssembly(
+                dllPath: fullPath,
+                innerException: ex);
         }
         catch (FileNotFoundException ex)
         {
             loadContext?.Unload();
-            throw new ExperienceDatabaseProviderLoadException(
-                $"A dependency required by experience database DLL '{fullPath}' could not be loaded: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.DependencyLoadFailed(
+                dllPath: fullPath,
+                detailMessage: ex.Message,
+                innerException: ex);
         }
         catch (FileLoadException ex)
         {
             loadContext?.Unload();
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL '{fullPath}' could not be loaded: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.LoadFailed(
+                dllPath: fullPath,
+                innerException: ex);
         }
         catch (Exception ex) when (ex is NotSupportedException or SecurityException)
         {
             loadContext?.Unload();
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL '{fullPath}' could not be loaded: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.LoadFailed(
+                dllPath: fullPath,
+                innerException: ex);
         }
         catch (Exception ex)
         {
             loadContext?.Unload();
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL '{fullPath}' could not be loaded: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.LoadFailed(
+                dllPath: fullPath,
+                innerException: ex);
         }
 
         try
@@ -113,32 +113,32 @@ public static class ExperienceDatabaseProviderLoader
                     exception is FileNotFoundException or FileLoadException);
             if (dependencyException is not null)
             {
-                throw new ExperienceDatabaseProviderLoadException(
-                    $"A dependency required by experience database DLL '{fullPath}' could not be loaded: {dependencyException.Message}",
-                    ex);
+                throw ExperienceDatabaseProviderLoadException.DependencyLoadFailed(
+                    dllPath: fullPath,
+                    detailMessage: dependencyException.Message,
+                    innerException: ex);
             }
 
             var loaderMessage = ex.LoaderExceptions
                 .FirstOrDefault(static exception => exception is not null)?.Message;
-            var messageSuffix = loaderMessage is null ? "." : $": {loaderMessage}";
-            var message =
-                $"Types in experience database DLL '{fullPath}' could not be inspected"
-                + messageSuffix;
-            throw new ExperienceDatabaseProviderLoadException(
-                message,
-                ex);
+            throw ExperienceDatabaseProviderLoadException.TypeInspectionFailed(
+                dllPath: fullPath,
+                detailMessage: loaderMessage,
+                innerException: ex);
         }
         catch (Exception ex) when (ex is FileNotFoundException or FileLoadException)
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"A dependency required by experience database DLL '{fullPath}' could not be loaded: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.DependencyLoadFailed(
+                dllPath: fullPath,
+                detailMessage: ex.Message,
+                innerException: ex);
         }
         catch (Exception ex)
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Types in experience database DLL '{fullPath}' could not be inspected: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.TypeInspectionFailed(
+                dllPath: fullPath,
+                detailMessage: ex.Message,
+                innerException: ex);
         }
 
         var providerTypes = exportedTypes
@@ -149,22 +149,28 @@ public static class ExperienceDatabaseProviderLoader
                     return false;
                 }
 
-                return typeof(IExperienceDatabaseProvider).IsAssignableFrom(type);
+                if (!typeof(IExperienceDatabaseProvider).IsAssignableFrom(type))
+                {
+                    return false;
+                }
+
+                return true;
             })
             .ToArray();
         if (providerTypes.Length == 0)
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL '{fullPath}' contains no exported concrete implementation of {nameof(IExperienceDatabaseProvider)}.");
+            throw ExperienceDatabaseProviderLoadException.NoProviderFound(fullPath);
         }
 
         if (providerTypes.Length > 1)
         {
-            var names = string.Join(
-                ", ",
-                providerTypes.Select(static type => type.FullName).Order());
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database DLL '{fullPath}' contains multiple provider implementations: {names}.");
+            var names = providerTypes
+                .Select(static type => type.FullName ?? type.Name)
+                .Order()
+                .ToImmutableArray();
+            throw ExperienceDatabaseProviderLoadException.MultipleProvidersFound(
+                dllPath: fullPath,
+                providerTypeNames: names);
         }
 
         var providerType = providerTypes[0];
@@ -175,34 +181,42 @@ public static class ExperienceDatabaseProviderLoader
         }
         catch (Exception ex)
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database provider '{providerType.FullName}' could not be inspected: {ex.Message}",
-                ex);
+            throw ExperienceDatabaseProviderLoadException.ProviderInspectionFailed(
+                dllPath: fullPath,
+                providerTypeName: providerType.FullName,
+                innerException: ex);
         }
         if (constructor is null)
         {
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database provider '{providerType.FullName}' must have a public parameterless constructor.");
+            throw ExperienceDatabaseProviderLoadException.MissingParameterlessConstructor(
+                dllPath: fullPath,
+                providerTypeName: providerType.FullName);
         }
 
         IExperienceDatabaseProvider provider;
         try
         {
-            provider = (IExperienceDatabaseProvider)constructor.Invoke(null);
+            provider = (IExperienceDatabaseProvider) constructor.Invoke(null);
         }
         catch (Exception ex)
         {
             var cause = UnwrapInvocationException(ex);
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database provider '{providerType.FullName}' could not be constructed: {cause.Message}",
-                cause);
+            throw ExperienceDatabaseProviderLoadException.ProviderConstructionFailed(
+                dllPath: fullPath,
+                providerTypeName: providerType.FullName,
+                innerException: cause);
         }
 
         try
         {
-            var result = provider.Create()
-                ?? throw new ExperienceDatabaseProviderLoadException(
-                    $"Experience database provider '{providerType.FullName}' returned a null result.");
+            var result = provider.Create();
+            if (result is null)
+            {
+                throw ExperienceDatabaseProviderLoadException.NullProviderResult(
+                    dllPath: fullPath,
+                    providerTypeName: providerType.FullName);
+            }
+
             var userSecretsId = (provider as IUserSecretsIdProvider)?.UserSecretsId;
             return new(result, assembly, loadContext, userSecretsId);
         }
@@ -213,16 +227,22 @@ public static class ExperienceDatabaseProviderLoader
         catch (Exception ex)
         {
             var cause = UnwrapInvocationException(ex);
-            throw new ExperienceDatabaseProviderLoadException(
-                $"Experience database provider '{providerType.FullName}' failed while creating the databases: {cause.Message}",
-                cause);
+            throw ExperienceDatabaseProviderLoadException.ProviderCreateFailed(
+                dllPath: fullPath,
+                providerTypeName: providerType.FullName,
+                innerException: cause);
         }
     }
 
-    private static Exception UnwrapInvocationException(Exception exception) =>
-        exception is TargetInvocationException { InnerException: { } inner }
-            ? inner
-            : exception;
+    private static Exception UnwrapInvocationException(Exception exception)
+    {
+        if (exception is TargetInvocationException { InnerException: { } inner })
+        {
+            return inner;
+        }
+
+        return exception;
+    }
 }
 
 public sealed class LoadedExperienceDatabaseProvider : IDisposable
@@ -262,22 +282,191 @@ public sealed class LoadedExperienceDatabaseProvider : IDisposable
 
     public void Dispose()
     {
-        var loadContext = Interlocked.Exchange(ref _loadContext, null);
+        var loadContext = Interlocked.Exchange(location1: ref _loadContext, value: null);
         loadContext?.Unload();
     }
 }
 
 public sealed class ExperienceDatabaseProviderLoadException : Exception
 {
-    public ExperienceDatabaseProviderLoadException(string message)
-        : base(message)
-    {
-    }
-
     public ExperienceDatabaseProviderLoadException(
         string message,
-        Exception innerException)
+        Exception? innerException = null,
+        string? dllPath = null,
+        string? providerTypeName = null,
+        ImmutableArray<string> providerTypeNames = default)
         : base(message, innerException)
     {
+        DllPath = dllPath;
+        ProviderTypeName = providerTypeName;
+        ProviderTypeNames = providerTypeNames.IsDefault
+            ? ImmutableArray<string>.Empty
+            : providerTypeNames;
+    }
+
+    public string? DllPath { get; }
+
+    public string? ProviderTypeName { get; }
+
+    public ImmutableArray<string> ProviderTypeNames { get; }
+
+    internal static ExperienceDatabaseProviderLoadException InvalidPath(
+        string dllPath,
+        Exception innerException)
+    {
+        return new(
+            message: "The experience database DLL path is invalid.",
+            innerException: innerException,
+            dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException WrongExtension(
+        string dllPath)
+    {
+        var message = $"Experience database path must have a .dll extension: '{dllPath}'.";
+        return new(message: message, dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException NotFound(
+        string dllPath)
+    {
+        var message = $"Experience database DLL was not found: '{dllPath}'.";
+        return new(message: message, dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException InvalidAssembly(
+        string dllPath,
+        BadImageFormatException innerException)
+    {
+        var message = $"Experience database DLL is not a valid .NET assembly: '{dllPath}'.";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException DependencyLoadFailed(
+        string dllPath,
+        string detailMessage,
+        Exception innerException)
+    {
+        var message =
+            $"A dependency required by experience database DLL '{dllPath}' could not be loaded: {detailMessage}";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException LoadFailed(
+        string dllPath,
+        Exception innerException)
+    {
+        var message = $"Experience database DLL '{dllPath}' could not be loaded: {innerException.Message}";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException TypeInspectionFailed(
+        string dllPath,
+        string? detailMessage,
+        Exception innerException)
+    {
+        var message = detailMessage is null
+            ? $"Types in experience database DLL '{dllPath}' could not be inspected."
+            : $"Types in experience database DLL '{dllPath}' could not be inspected: {detailMessage}";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException NoProviderFound(
+        string dllPath)
+    {
+        var message =
+            $"Experience database DLL '{dllPath}' contains no exported concrete implementation of {nameof(IExperienceDatabaseProvider)}.";
+        return new(message: message, dllPath: dllPath);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException MultipleProvidersFound(
+        string dllPath,
+        ImmutableArray<string> providerTypeNames)
+    {
+        var names = string.Join(", ", providerTypeNames);
+        var message =
+            $"Experience database DLL '{dllPath}' contains multiple provider implementations: {names}.";
+        return new(
+            message: message,
+            dllPath: dllPath,
+            providerTypeNames: providerTypeNames);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException ProviderInspectionFailed(
+        string dllPath,
+        string? providerTypeName,
+        Exception innerException)
+    {
+        var message =
+            $"Experience database provider '{providerTypeName}' could not be inspected: {innerException.Message}";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath,
+            providerTypeName: providerTypeName);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException MissingParameterlessConstructor(
+        string dllPath,
+        string? providerTypeName)
+    {
+        var message =
+            $"Experience database provider '{providerTypeName}' must have a public parameterless constructor.";
+        return new(
+            message: message,
+            dllPath: dllPath,
+            providerTypeName: providerTypeName);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException ProviderConstructionFailed(
+        string dllPath,
+        string? providerTypeName,
+        Exception innerException)
+    {
+        var message =
+            $"Experience database provider '{providerTypeName}' could not be constructed: {innerException.Message}";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath,
+            providerTypeName: providerTypeName);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException NullProviderResult(
+        string dllPath,
+        string? providerTypeName)
+    {
+        var message =
+            $"Experience database provider '{providerTypeName}' returned a null result.";
+        return new(
+            message: message,
+            dllPath: dllPath,
+            providerTypeName: providerTypeName);
+    }
+
+    internal static ExperienceDatabaseProviderLoadException ProviderCreateFailed(
+        string dllPath,
+        string? providerTypeName,
+        Exception innerException)
+    {
+        var message =
+            $"Experience database provider '{providerTypeName}' failed while creating the databases: {innerException.Message}";
+        return new(
+            message: message,
+            innerException: innerException,
+            dllPath: dllPath,
+            providerTypeName: providerTypeName);
     }
 }

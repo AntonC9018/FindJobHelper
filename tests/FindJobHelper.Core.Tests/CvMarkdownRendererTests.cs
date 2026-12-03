@@ -16,11 +16,11 @@ public sealed class CvMarkdownRendererTests
             Score = 5,
         };
 
-        Assert.Equal(5, debugInfo.RawScore);
+        Assert.Equal(expected: 5, actual: debugInfo.RawScore);
 
         debugInfo.RawScore = 3;
 
-        Assert.Equal(3, debugInfo.RawScore);
+        Assert.Equal(expected: 3, actual: debugInfo.RawScore);
     }
 
     [Fact]
@@ -30,28 +30,28 @@ public sealed class CvMarkdownRendererTests
 
         AssertMarkdownShape(markdown);
         Assert.Contains(
-            "<details>\n<summary>Diagnostics</summary>\n\n```text\nrank:",
-            markdown,
+            expectedSubstring: "<details>\n<summary>Diagnostics</summary>\n\n```text\nrank:",
+            actualString: markdown,
             StringComparison.Ordinal);
         Assert.Contains(
-            "- <details>\n  <summary>Diagnostics</summary>\n\n  ```text\n  rank:",
-            markdown,
+            expectedSubstring: "- <details>\n  <summary>Diagnostics</summary>\n\n  ```text\n  rank:",
+            actualString: markdown,
             StringComparison.Ordinal);
-        Assert.Contains("MMR terms:", markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "MMR terms:", actualString: markdown, StringComparison.Ordinal);
         Assert.Contains(
-            "coverage (unboosted; used for similarity and saturation):\n  C#: 8",
-            markdown,
+            expectedSubstring: "coverage (unboosted; used for similarity and saturation):\n  C#: 8",
+            actualString: markdown,
             StringComparison.Ordinal);
-        Assert.Contains("rank: -0.056", markdown, StringComparison.Ordinal);
-        Assert.Contains("relevance:", markdown, StringComparison.Ordinal);
-        Assert.Contains("base: 10", markdown, StringComparison.Ordinal);
-        Assert.Contains("direct match: 2", markdown, StringComparison.Ordinal);
-        Assert.Contains("recency: 2.5", markdown, StringComparison.Ordinal);
-        Assert.Contains("adjusted: 14.5", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("mmr:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("[configured:", markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "rank: -0.056", actualString: markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "relevance:", actualString: markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "base: 10", actualString: markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "direct match: 2", actualString: markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "recency: 2.5", actualString: markdown, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "adjusted: 14.5", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "mmr:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "[configured:", actualString: markdown, StringComparison.Ordinal);
         Assert.Contains(
-            """
+            expectedSubstring: """
             matches:
               Unity:
                 base contribution: 6
@@ -76,17 +76,17 @@ public sealed class CvMarkdownRendererTests
                 direct match bonus: 0
                 final relevance: 2
             """.ReplaceLineEndings("\n"),
-            markdown,
+            actualString: markdown,
             StringComparison.Ordinal);
         Assert.Contains(
-            """
+            expectedSubstring: """
               ```
               </details>
 
               `ASP.NET Core` feature
               with a [**design note**](<https://example.test/details_(one)?x=1&y=2>)
             """.ReplaceLineEndings("\n"),
-            markdown,
+            actualString: markdown,
             StringComparison.Ordinal);
 
         await Verify(markdown);
@@ -98,13 +98,13 @@ public sealed class CvMarkdownRendererTests
         var markdown = Render(CreateModel(), CvMarkdownRenderMode.Clean);
 
         AssertMarkdownShape(markdown);
-        Assert.DoesNotContain("`rank:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("<details>", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("```text", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("raw:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("coverage:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("matches:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("MMR terms:", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "`rank:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "<details>", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "```text", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "raw:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "coverage:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "matches:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "MMR terms:", actualString: markdown, StringComparison.Ordinal);
 
         await Verify(markdown);
     }
@@ -115,14 +115,14 @@ public sealed class CvMarkdownRendererTests
         var markdown = Render(CreateModel(), CvMarkdownRenderMode.Annotated);
 
         Assert.Contains(
-            "coverage (unboosted; used for similarity and saturation):\n  C#: 8",
-            markdown,
+            expectedSubstring: "coverage (unboosted; used for similarity and saturation):\n  C#: 8",
+            actualString: markdown,
             StringComparison.Ordinal);
         Assert.DoesNotContain(
-            "coverage (unboosted; used for similarity and saturation):\n  .NET:",
-            markdown,
+            expectedSubstring: "coverage (unboosted; used for similarity and saturation):\n  .NET:",
+            actualString: markdown,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("[configured:", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "[configured:", actualString: markdown, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class CvMarkdownRendererTests
 
         AssertMarkdownShape(markdown);
         Assert.Contains(
-            """
+            expectedSubstring: """
             ### Backend Developer
 
             <details>
@@ -169,10 +169,10 @@ public sealed class CvMarkdownRendererTests
             ```
             </details>
             """.ReplaceLineEndings("\n"),
-            markdown,
+            actualString: markdown,
             StringComparison.Ordinal);
         Assert.Contains(
-            """
+            expectedSubstring: """
             - <details>
               <summary>Diagnostics</summary>
 
@@ -185,39 +185,43 @@ public sealed class CvMarkdownRendererTests
               First line
               second line
             """.ReplaceLineEndings("\n"),
-            markdown,
+            actualString: markdown,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("mmr:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("MMR terms:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("coverage:", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("matches:", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "mmr:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "MMR terms:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "coverage:", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "matches:", actualString: markdown, StringComparison.Ordinal);
     }
 
     private static void AssertMarkdownShape(string markdown)
     {
         Assert.DoesNotContain('\r', markdown);
-        Assert.EndsWith("\n", markdown, StringComparison.Ordinal);
+        Assert.EndsWith(expectedEndString: "\n", actualString: markdown, StringComparison.Ordinal);
         Assert.False(markdown.EndsWith("\n\n", StringComparison.Ordinal));
-        Assert.DoesNotContain("Personal Projects", markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("Personal", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "Personal Projects", actualString: markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "Personal", actualString: markdown, StringComparison.Ordinal);
     }
 
     private static CvDataModel CreateModel()
     {
+        var educationTag = new Tag("Education");
         var educationRequirement = new RequiredTagGroup(
-            new("Education"),
-            [new(new("Education"), 1)],
+            educationTag,
+            [new(educationTag, 1)],
             maximumWeight: 1);
+        var dotnetTag = new Tag(".NET");
+        var csharpTag = new Tag("C#");
         var dotnetRequirement = new RequiredTagGroup(
-            new(".NET"),
+            dotnetTag,
             [
-                new(new("C#"), 1.2f),
-                new(new(".NET"), 1.5f),
+                new(csharpTag, 1.2f),
+                new(dotnetTag, 1.5f),
             ],
             maximumWeight: 1.5f);
+        var playwrightTag = new Tag("Playwright");
         var playwrightRequirement = new RequiredTagGroup(
-            new("Playwright"),
-            [new(new("Playwright"), 1)],
+            playwrightTag,
+            [new(playwrightTag, 1)],
             maximumWeight: 1);
         var negativeBreakdown = new MmrScoreBreakdown(
             SelectionOrdinal: 2,
@@ -240,11 +244,14 @@ public sealed class CvMarkdownRendererTests
                 new DebugRequirementCoverage(dotnetRequirement, 8),
                 new DebugRequirementCoverage(playwrightRequirement, 5),
             }.ToImmutableArray();
+        var unityTag = new Tag("Unity");
+        var toolingTag = new Tag("Tooling Development");
+        var sourceGenerationTag = new Tag("Source Generation");
         var matches =
             new[]
             {
                 new DebugTagMatch(
-                    new("Unity"),
+                    unityTag,
                     BaseContribution: 6,
                     DirectContribution: 4,
                     DirectMatchBonus: 2,
@@ -255,20 +262,22 @@ public sealed class CvMarkdownRendererTests
                         new(playwrightRequirement, 3, IsDirect: true),
                     ]),
                 UnboostedMatch(
-                    new("Tooling Development"),
+                    toolingTag,
                     2,
                     [
                         new(playwrightRequirement, 2),
                         new(dotnetRequirement, 2),
                     ]),
                 UnboostedMatch(
-                    new("Source Generation"),
+                    sourceGenerationTag,
                     2,
                     []),
             }.ToImmutableArray();
+        var degreeStart = new OptionalDateParts(2018);
+        var degreeEnd = new OptionalDateParts(2022);
         return new CvDataModel
         {
-            Name = new("Anton", "Curmanschii"),
+            Name = new(First: "Anton", Last: "Curmanschii"),
             Profession = new("Software Developer"),
             CategorizedInfos =
             [
@@ -286,11 +295,20 @@ public sealed class CvMarkdownRendererTests
             {
                 Items =
                 [
-                    new PlainText { Text = "Builds " },
+                    new PlainText
+                    {
+                    Text = "Builds "
+                    },
                     RichTextFactory.Bold("reliable systems"),
-                    new PlainText { Text = " with " },
+                    new PlainText
+                    {
+                    Text = " with "
+                    },
                     RichTextFactory.Href("https://dot.net", RichTextFactory.Code(".NET")),
-                    new PlainText { Text = "." },
+                    new PlainText
+                    {
+                    Text = "."
+                    },
                 ],
             },
             Languages =
@@ -304,7 +322,7 @@ public sealed class CvMarkdownRendererTests
                 {
                     Title = "BSc Computer Science",
                     Place = new("University"),
-                    DateRange = DateRange.Completed(new(2018), new(2022)),
+                    DateRange = DateRange.Completed(start: degreeStart, end: degreeEnd),
                     DebugInfo = new()
                     {
                         Score = 5,
@@ -317,12 +335,15 @@ public sealed class CvMarkdownRendererTests
                         TagMatches =
                         [
                             UnboostedMatch(
-                                new("Education"),
+                                educationTag,
                                 5,
                                 [new(educationRequirement, 5)]),
                         ],
                     },
-                    Text = new PlainText { Text = "Completed with distinction." },
+                    Text = new PlainText
+                    {
+                    Text = "Completed with distinction."
+                    },
                 },
             ],
             WorkExperiences =
@@ -349,9 +370,15 @@ public sealed class CvMarkdownRendererTests
                     {
                         Items =
                         [
-                            new PlainText { Text = "Owned " },
+                            new PlainText
+                            {
+                            Text = "Owned "
+                            },
                             RichTextFactory.Italic("backend delivery"),
-                            new PlainText { Text = "." },
+                            new PlainText
+                            {
+                            Text = "."
+                            },
                         ],
                     },
                     SubItems =
@@ -362,7 +389,10 @@ public sealed class CvMarkdownRendererTests
                                 Items =
                                 [
                                     RichTextFactory.Code("ASP.NET Core"),
-                                    new PlainText { Text = " feature\nwith a " },
+                                    new PlainText
+                                    {
+                                    Text = " feature\nwith a "
+                                    },
                                     RichTextFactory.Href(
                                         "https://example.test/details_(one)?x=1&y=2",
                                         RichTextFactory.Bold("design note")),

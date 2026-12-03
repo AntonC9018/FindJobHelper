@@ -15,14 +15,20 @@ public sealed partial class GeneratedPdfFontTests
     public async Task GeneratedPdf_EmbedsEachConfiguredFontForItsFamilyRole()
     {
         using var fixture = new GeneratedPdfFixture();
+        var mainFamily = new LatexFontFamilyName("Liberation Sans");
+        var sansFamily = new LatexFontFamilyName("Liberation Serif");
+        var monospaceFamily = new LatexFontFamilyName("Liberation Mono");
         var families = new LatexFontRoleArray<LatexFontFamilyName>(
-            main: new("Liberation Sans"),
-            sans: new("Liberation Serif"),
-            monospace: new("Liberation Mono"));
+            main: mainFamily,
+            sans: sansFamily,
+            monospace: monospaceFamily);
         var fonts = new LatexFontOptions(
             families: families,
             scales: LatexFontOptions.Default.Scales);
 
+        var reporters = new LatexProgressReporters(
+            Tex: NoOpProgressReporter.Instance,
+            Pdf: NoOpProgressReporter.Instance);
         var result = await CvTemplate.Generate(new()
         {
             TemplatePath = fixture.TemplatePath,
@@ -30,11 +36,13 @@ public sealed partial class GeneratedPdfFontTests
             Model = CreateEmptyModel(),
             FontOptions = fonts,
             CancellationToken = CancellationToken.None,
-        }, new(NoOpProgressReporter.Instance, NoOpProgressReporter.Instance));
+        }, reporters);
 
         var artifacts = Assert.IsType<GeneratedCvArtifacts>(result);
         using var document = PdfDocument.Open(artifacts.PdfPath);
-        var words = document.GetPages().SelectMany(static page => page.GetWords()).ToArray();
+        var words = document.GetPages()
+            .SelectMany(static page => page.GetWords())
+            .ToArray();
 
         foreach (var role in LatexFontRoles.All)
         {
@@ -54,56 +62,67 @@ public sealed partial class GeneratedPdfFontTests
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(
-            NormalizeEmbeddedFontName(expectedFont.Value),
-            Assert.Single(observedFonts));
+        var expectedFontName = NormalizeEmbeddedFontName(expectedFont.Value);
+        var observedFontName = Assert.Single(observedFonts);
+        Assert.Equal(expected: expectedFontName, actual: observedFontName);
     }
 
     private static string NormalizeEmbeddedFontName(string name)
     {
-        var withoutSubsetPrefix = SubsetPrefix().Replace(name, string.Empty);
-        var withoutEncodingSuffix = withoutSubsetPrefix.EndsWith("-Identity-H", StringComparison.Ordinal)
-            ? withoutSubsetPrefix[..^"-Identity-H".Length]
-            : withoutSubsetPrefix;
+        var prefixRegex = SubsetPrefix();
+        var withoutSubsetPrefix = prefixRegex.Replace(input: name, replacement: string.Empty);
+        var withoutEncodingSuffix = withoutSubsetPrefix;
+        if (withoutSubsetPrefix.EndsWith("-Identity-H", StringComparison.Ordinal))
+        {
+            withoutEncodingSuffix = withoutSubsetPrefix[..^"-Identity-H".Length];
+        }
+
         var withoutSpaces = withoutEncodingSuffix.Replace(" ", string.Empty, StringComparison.Ordinal);
-        return withoutSpaces == "LMMono10-Regular"
-            ? "LatinModernMono"
-            : withoutSpaces;
+        if (withoutSpaces == "LMMono10-Regular")
+        {
+            return "LatinModernMono";
+        }
+
+        return withoutSpaces;
     }
 
-    private static CvDataModel CreateEmptyModel() => new()
+    private static CvDataModel CreateEmptyModel()
     {
-        Name = new("First", "Last"),
-        Profession = new("Developer"),
-        CategorizedInfoLists = [],
-        CategorizedInfos = [],
-    };
+        return new()
+        {
+            Name = new(First: "First", Last: "Last"),
+            Profession = new("Developer"),
+            CategorizedInfoLists = [],
+            CategorizedInfos = [],
+        };
+    }
 
     [GeneratedRegex(@"^[A-Z]{6}\+")]
     private static partial Regex SubsetPrefix();
 
     private sealed class GeneratedPdfFixture : IDisposable
     {
-        private readonly string _directory = Path.Combine(
-            Path.GetTempPath(),
-            $"fjh-pdf-fonts-{Guid.NewGuid():N}");
+        private readonly string _directory;
 
         public string OutputDirectory => Path.Combine(_directory, "output");
         public string TemplatePath => Path.Combine(_directory, "font-role-test.tex");
 
         public GeneratedPdfFixture()
         {
+            var directoryName = $"fjh-pdf-fonts-{Guid.NewGuid():N}";
+            _directory = Path.Combine(Path.GetTempPath(), directoryName);
             Directory.CreateDirectory(_directory);
+            var assemblyDirectory = Path.GetDirectoryName(typeof(CvTemplate).Assembly.Location)!;
             var productionTemplatePath = Path.Combine(
-                    Path.GetDirectoryName(typeof(CvTemplate).Assembly.Location)!,
+                    assemblyDirectory,
                     "data",
                     "cv_template_config.tex")
                 .Replace('\\', '/');
             var sentinelContent = string.Join('\n', LatexFontRoles.All.Select(role =>
                 $"  {{\\{LatexFontRoles.FamilyCommands[role]} {Sentinels[role]}\\par}}%"));
             File.WriteAllText(
-                TemplatePath,
-                $$"""
+                path: TemplatePath,
+                contents: $$"""
                 \input{{{productionTemplatePath}}}
                 \AtBeginDocument{%
                 {{sentinelContent}}

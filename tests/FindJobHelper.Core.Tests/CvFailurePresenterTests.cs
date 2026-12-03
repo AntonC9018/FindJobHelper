@@ -8,22 +8,23 @@ public sealed class CvFailurePresenterTests
     [Fact]
     public void InstallationFailureUsesCompleteFactsAndGeneralDisposition()
     {
+        var needspaceRequirement = new TexFileLatexRequirement(new("needspace.sty"));
         var options = new LatexExecutionOptions(
-            [new TexFileLatexRequirement(new("needspace.sty"))],
+            [needspaceRequirement],
             "./scripts/setup-latex.sh");
         var failure = new IncompleteLatexInstallation(
-            new TexFileLatexRequirement(new("needspace.sty")),
+            needspaceRequirement,
             LatexExecutionPhase.FinalRendering,
             diagnostic: "missing file",
             diagnosticDirectory: "/diagnostics",
             options);
 
-        var presentation = CvFailurePresenter.Present((ICvRenderResult)failure);
+        var presentation = CvFailurePresenter.Present((ICvRenderResult) failure);
 
-        Assert.Same(options, failure.ExecutionOptions);
-        Assert.Equal(CvFailureDisposition.General, presentation.Disposition);
-        Assert.Contains("needspace.sty", presentation.Message, StringComparison.Ordinal);
-        Assert.Contains("./scripts/setup-latex.sh", presentation.Message, StringComparison.Ordinal);
+        Assert.Same(expected: options, actual: failure.ExecutionOptions);
+        Assert.Equal(expected: CvFailureDisposition.General, actual: presentation.Disposition);
+        Assert.Contains(expectedSubstring: "needspace.sty", actualString: presentation.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "./scripts/setup-latex.sh", actualString: presentation.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -35,10 +36,10 @@ public sealed class CvFailurePresenterTests
 
         var presentation = CvFailurePresenter.Present(result);
 
-        Assert.Equal(CvFailureDisposition.Validation, presentation.Disposition);
+        Assert.Equal(expected: CvFailureDisposition.Validation, actual: presentation.Disposition);
         Assert.Equal(
-            "CV event 'Large event' in section 'Work Experience' exceeds the usable height of a fresh page.",
-            presentation.Message);
+            expected: "CV event 'Large event' in section 'Work Experience' exceeds the usable height of a fresh page.",
+            actual: presentation.Message);
     }
 
     [Fact]
@@ -62,17 +63,19 @@ public sealed class CvFailurePresenterTests
             usablePageHeight: LatexHeight.Zero);
         ICvRenderResult successfulRender = new GeneratedCvArtifacts("cv.pdf");
 
-        Assert.Throws<ArgumentNullException>(() => CvFailurePresenter.Present((ICvMeasurementResult)null!));
-        Assert.Throws<ArgumentNullException>(() => CvFailurePresenter.Present((ICvRenderResult)null!));
+        Assert.Throws<ArgumentNullException>(() => CvFailurePresenter.Present((ICvMeasurementResult) null!));
+        Assert.Throws<ArgumentNullException>(() => CvFailurePresenter.Present((ICvRenderResult) null!));
+        var unsupportedMeasurementException = Assert.Throws<UnsupportedResultImplementationException>(
+            () => CvFailurePresenter.Present(new UnsupportedMeasurementResult()));
         Assert.Contains(
             typeof(UnsupportedMeasurementResult).FullName!,
-            Assert.Throws<InvalidOperationException>(
-                () => CvFailurePresenter.Present(new UnsupportedMeasurementResult())).Message,
+            unsupportedMeasurementException.Message,
             StringComparison.Ordinal);
+        var unsupportedRenderException = Assert.Throws<UnsupportedResultImplementationException>(
+            () => CvFailurePresenter.Present(new UnsupportedRenderResult()));
         Assert.Contains(
             typeof(UnsupportedRenderResult).FullName!,
-            Assert.Throws<InvalidOperationException>(
-                () => CvFailurePresenter.Present(new UnsupportedRenderResult())).Message,
+            unsupportedRenderException.Message,
             StringComparison.Ordinal);
         Assert.Throws<InvalidOperationException>(() => CvFailurePresenter.Present(successfulMeasurement));
         Assert.Throws<InvalidOperationException>(() => CvFailurePresenter.Present(successfulRender));

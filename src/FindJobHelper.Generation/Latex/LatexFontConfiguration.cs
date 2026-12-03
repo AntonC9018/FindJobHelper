@@ -11,37 +11,123 @@ public sealed record ResolvedLatexFontConfiguration(
     LatexFontOptions Options,
     LatexFontRoleArray<bool> ManuallySpecified);
 
-public sealed class LatexFontConfigurationException(string message) : Exception(message);
+public sealed class LatexFontConfigurationException : Exception
+{
+    public LatexFontConfigurationException(
+        string message,
+        LatexFontRole? role = null,
+        string? configurationSource = null,
+        string? invalidValue = null,
+        Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Role = role;
+        ConfigurationSource = configurationSource;
+        InvalidValue = invalidValue;
+    }
+
+    public LatexFontRole? Role { get; }
+
+    public string? ConfigurationSource { get; }
+
+    public string? InvalidValue { get; }
+
+    internal static LatexFontConfigurationException BlankValue(
+        LatexFontRole role,
+        string source)
+    {
+        var message = $"{source} must not be blank.";
+        return new(
+            message: message,
+            role: role,
+            configurationSource: source);
+    }
+
+    internal static LatexFontConfigurationException InvalidFamily(
+        LatexFontRole role,
+        string source,
+        string value,
+        ArgumentException innerException)
+    {
+        var message = $"Invalid value for {source}: {innerException.Message}";
+        return new(
+            message: message,
+            role: role,
+            configurationSource: source,
+            invalidValue: value,
+            innerException: innerException);
+    }
+
+    internal static LatexFontConfigurationException InvalidScaleFormat(
+        LatexFontRole role,
+        string source,
+        string value)
+    {
+        var message = $"{source} must be a number using invariant decimal notation.";
+        return new(
+            message: message,
+            role: role,
+            configurationSource: source,
+            invalidValue: value);
+    }
+
+    internal static LatexFontConfigurationException InvalidScaleRange(
+        LatexFontRole role,
+        string source,
+        string value,
+        ArgumentOutOfRangeException innerException)
+    {
+        var message = $"{source} must be positive and finite.";
+        return new(
+            message: message,
+            role: role,
+            configurationSource: source,
+            invalidValue: value,
+            innerException: innerException);
+    }
+}
 
 public static class LatexFontConfigurationResolver
 {
-    public static LatexFontRoleArray<LatexFontSetting> FamilySettings { get; } = new(
-        main: new(
+    public static LatexFontRoleArray<LatexFontSetting> FamilySettings { get; } =
+        CreateFamilySettings();
+
+    public static LatexFontRoleArray<LatexFontSetting> ScaleSettings { get; } =
+        CreateScaleSettings();
+
+    private static LatexFontRoleArray<LatexFontSetting> CreateFamilySettings()
+    {
+        LatexFontSetting main = new(
             Role: LatexFontRole.Main,
             FlagName: "--main-font",
-            EnvironmentVariable: "CV_MAIN_FONT"),
-        sans: new(
+            EnvironmentVariable: "CV_MAIN_FONT");
+        LatexFontSetting sans = new(
             Role: LatexFontRole.Sans,
             FlagName: "--sans-font",
-            EnvironmentVariable: "CV_SANS_FONT"),
-        monospace: new(
+            EnvironmentVariable: "CV_SANS_FONT");
+        LatexFontSetting monospace = new(
             Role: LatexFontRole.Mono,
             FlagName: "--mono-font",
-            EnvironmentVariable: "CV_MONO_FONT"));
+            EnvironmentVariable: "CV_MONO_FONT");
+        return new(main: main, sans: sans, monospace: monospace);
+    }
 
-    public static LatexFontRoleArray<LatexFontSetting> ScaleSettings { get; } = new(
-        main: new(
+    private static LatexFontRoleArray<LatexFontSetting> CreateScaleSettings()
+    {
+        LatexFontSetting main = new(
             Role: LatexFontRole.Main,
             FlagName: "--main-font-size",
-            EnvironmentVariable: "CV_MAIN_FONT_SIZE"),
-        sans: new(
+            EnvironmentVariable: "CV_MAIN_FONT_SIZE");
+        LatexFontSetting sans = new(
             Role: LatexFontRole.Sans,
             FlagName: "--sans-font-size",
-            EnvironmentVariable: "CV_SANS_FONT_SIZE"),
-        monospace: new(
+            EnvironmentVariable: "CV_SANS_FONT_SIZE");
+        LatexFontSetting monospace = new(
             Role: LatexFontRole.Mono,
             FlagName: "--mono-font-size",
-            EnvironmentVariable: "CV_MONO_FONT_SIZE"));
+            EnvironmentVariable: "CV_MONO_FONT_SIZE");
+        return new(main: main, sans: sans, monospace: monospace);
+    }
 
     public static LatexFontConfigurationValues GetEnvironmentValues()
     {
@@ -127,7 +213,7 @@ public static class LatexFontConfigurationResolver
         var source = flag is not null ? setting.FlagName : setting.EnvironmentVariable;
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new LatexFontConfigurationException($"{source} must not be blank.");
+            throw LatexFontConfigurationException.BlankValue(setting.Role, source);
         }
         try
         {
@@ -138,7 +224,11 @@ public static class LatexFontConfigurationResolver
         }
         catch (ArgumentException exception)
         {
-            throw new LatexFontConfigurationException($"Invalid value for {source}: {exception.Message}");
+            throw LatexFontConfigurationException.InvalidFamily(
+                role: setting.Role,
+                source: source,
+                value: value,
+                innerException: exception);
         }
     }
 
@@ -157,7 +247,7 @@ public static class LatexFontConfigurationResolver
         var source = flag is not null ? setting.FlagName : setting.EnvironmentVariable;
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new LatexFontConfigurationException($"{source} must not be blank.");
+            throw LatexFontConfigurationException.BlankValue(setting.Role, source);
         }
 
         var parsedSuccessfully = double.TryParse(
@@ -167,16 +257,23 @@ public static class LatexFontConfigurationResolver
             out var parsedValue);
         if (!parsedSuccessfully)
         {
-            throw new LatexFontConfigurationException($"{source} must be a number using invariant decimal notation.");
+            throw LatexFontConfigurationException.InvalidScaleFormat(
+                role: setting.Role,
+                source: source,
+                value: value);
         }
 
         try
         {
             return new(parsedValue);
         }
-        catch (ArgumentOutOfRangeException)
+        catch (ArgumentOutOfRangeException exception)
         {
-            throw new LatexFontConfigurationException($"{source} must be positive and finite.");
+            throw LatexFontConfigurationException.InvalidScaleRange(
+                role: setting.Role,
+                source: source,
+                value: value,
+                innerException: exception);
         }
     }
 

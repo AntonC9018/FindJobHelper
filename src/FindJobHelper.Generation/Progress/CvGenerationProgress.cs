@@ -31,22 +31,27 @@ public sealed class CvGenerationProgressPlan
         if (ordered.IsEmpty)
         {
             throw new ArgumentException(
-                "At least one CV generation progress module is required.",
-                nameof(modules));
+                message: "At least one CV generation progress module is required.",
+                paramName: nameof(modules));
         }
 
         OrderedModules = ordered;
         _modules = ordered.ToImmutableDictionary(
-            static module => module.Module);
+            keySelector: static module => module.Module,
+            elementSelector: static module => module);
     }
 
     public ImmutableArray<CvGenerationProgressModule> OrderedModules { get; }
 
-    public CvGenerationProgressModule Get(CvGenerationModule module) =>
-        _modules.TryGetValue(module, out var definition)
-            ? definition
-            : throw new InvalidOperationException(
-                $"Progress module '{module}' is not applicable to this generation.");
+    public CvGenerationProgressModule Get(CvGenerationModule module)
+    {
+        if (!_modules.TryGetValue(module, out var definition))
+        {
+            throw InvalidProgressModuleException.NotApplicable(module);
+        }
+
+        return definition;
+    }
 }
 
 public readonly record struct EqualShareProgressUpdate(
@@ -89,14 +94,13 @@ public sealed class EqualShareProgressAggregator
         {
             if (!_modules.Contains(module))
             {
-                throw new InvalidOperationException(
-                    $"Progress module '{module}' is not part of the generation plan.");
+                throw InvalidProgressModuleException.NotInPlan(module);
             }
 
             var reportedFraction = Math.Clamp(
-                ProgressMath.Fraction(report),
-                0,
-                1);
+                value: ProgressMath.Fraction(report),
+                min: 0,
+                max: 1);
             var fraction = Math.Max(
                 _fractions.GetValueOrDefault(module),
                 reportedFraction);
@@ -106,7 +110,7 @@ public sealed class EqualShareProgressAggregator
                 _fractions.Values.Sum() / _modules.Count;
             _overallFraction = Math.Max(
                 _overallFraction,
-                Math.Clamp(calculatedOverall, 0, 1));
+                Math.Clamp(value: calculatedOverall, min: 0, max: 1));
 
             return new(
                 ModulePercentage: fraction * 100,
@@ -173,10 +177,12 @@ public sealed class CvGenerationProgressContext
     {
         lock (_sync)
         {
-            return _reporters.TryGetValue(module, out var reporter)
-                ? reporter
-                : throw new InvalidOperationException(
-                    $"Progress module '{module}' is not applicable to this generation.");
+            if (!_reporters.TryGetValue(module, out var reporter))
+            {
+                throw InvalidProgressModuleException.NotApplicable(module);
+            }
+
+            return reporter;
         }
     }
 
@@ -245,13 +251,25 @@ public sealed class CvGenerationProgressContext
                 ModulePercentage: update.ModulePercentage,
                 OverallPercentage: update.OverallPercentage);
 
-            var displayEvent = IsWarning(update.Detail)
-                ? CvProgressDisplayEvent.Warning
-                : update.ModulePercentage >= 100
-                    ? CvProgressDisplayEvent.ModuleCompletion
-                    : CvProgressDisplayEvent.Progress;
+            var displayEvent = ResolveDisplayEvent(update);
             _sink.Update(_lastState, displayEvent);
         }
+    }
+
+    private static CvProgressDisplayEvent ResolveDisplayEvent(
+        EqualShareProgressUpdate update)
+    {
+        if (IsWarning(update.Detail))
+        {
+            return CvProgressDisplayEvent.Warning;
+        }
+
+        if (update.ModulePercentage >= 100)
+        {
+            return CvProgressDisplayEvent.ModuleCompletion;
+        }
+
+        return CvProgressDisplayEvent.Progress;
     }
 
     private void BeginModuleCore(CvGenerationModule module)
@@ -275,10 +293,12 @@ public sealed class CvGenerationProgressContext
         }
     }
 
-    private static bool IsWarning(string? detail) =>
-        detail?.Contains(
+    private static bool IsWarning(string? detail)
+    {
+        return detail?.Contains(
             "taking longer than expected",
             StringComparison.OrdinalIgnoreCase) == true;
+    }
 
     private sealed class ModuleReporter(
         CvGenerationProgressContext owner,
@@ -429,7 +449,7 @@ public sealed class RedirectedCvGenerationProgressDisplay(
             CvProgressDisplayEvent displayEvent)
         {
             var percentage = (int) Math.Round(
-                Math.Clamp(state.OverallPercentage, 0, 100),
+                Math.Clamp(value: state.OverallPercentage, min: 0, max: 100),
                 MidpointRounding.AwayFromZero);
             var suffix = displayEvent == CvProgressDisplayEvent.Failure
                 ? " — failed"
@@ -485,5 +505,32 @@ public sealed class NullCvGenerationProgressDisplay : ICvGenerationProgressDispl
             _ = state;
             _ = displayEvent;
         }
+    }
+}
+
+internal sealed class InvalidProgressModuleException : InvalidOperationException
+{
+    private InvalidProgressModuleException(
+        CvGenerationModule module,
+        string message)
+        : base(message)
+    {
+        Module = module;
+    }
+
+    public CvGenerationModule Module { get; }
+
+    public static InvalidProgressModuleException NotApplicable(
+        CvGenerationModule module)
+    {
+        var message = $"Progress module '{module}' is not applicable to this generation.";
+        return new(module, message);
+    }
+
+    public static InvalidProgressModuleException NotInPlan(
+        CvGenerationModule module)
+    {
+        var message = $"Progress module '{module}' is not part of the generation plan.";
+        return new(module, message);
     }
 }

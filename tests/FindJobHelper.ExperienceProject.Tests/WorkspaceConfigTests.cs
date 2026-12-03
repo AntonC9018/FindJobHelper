@@ -11,11 +11,11 @@ public sealed class WorkspaceConfigTests
         var nested = Path.Combine(root, "data", "some-application");
         Directory.CreateDirectory(nested);
         var configPath = Path.Combine(root, WorkspaceConfig.FileName);
-        File.WriteAllText(configPath, "{ }");
+        File.WriteAllText(path: configPath, contents: "{ }");
 
         var found = WorkspaceConfig.Find(nested);
 
-        Assert.Equal(configPath, found);
+        Assert.Equal(expected: configPath, actual: found);
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class WorkspaceConfigTests
     {
         var root = CreateTempDirectory();
         var configPath = Path.Combine(root, WorkspaceConfig.FileName);
-        File.WriteAllText(configPath, """
+        File.WriteAllText(path: configPath, contents: """
             {
                 // The experience project the tools build and load.
                 "experienceProject": "src/Provider/Provider.csproj",
@@ -45,10 +45,12 @@ public sealed class WorkspaceConfigTests
 
         var config = WorkspaceConfig.Load(configPath);
 
+        var combinedProjectPath = Path.Combine(root, "src", "Provider", "Provider.csproj");
+        var expectedProjectPath = Path.GetFullPath(combinedProjectPath);
         Assert.Equal(
-            Path.GetFullPath(Path.Combine(root, "src", "Provider", "Provider.csproj")),
-            config.ExperienceProjectPath);
-        Assert.Equal(configPath, config.ConfigFilePath);
+            expected: expectedProjectPath,
+            actual: config.ExperienceProjectPath);
+        Assert.Equal(expected: configPath, actual: config.ConfigFilePath);
     }
 
     [Fact]
@@ -56,7 +58,7 @@ public sealed class WorkspaceConfigTests
     {
         var root = CreateTempDirectory();
         var configPath = Path.Combine(root, WorkspaceConfig.FileName);
-        File.WriteAllText(configPath, "{ }");
+        File.WriteAllText(path: configPath, contents: "{ }");
 
         var config = WorkspaceConfig.Load(configPath);
 

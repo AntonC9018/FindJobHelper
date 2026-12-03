@@ -15,23 +15,23 @@ public sealed record LatexFontFamilyName
         ArgumentNullException.ThrowIfNull(value);
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new ArgumentException("A LaTeX font family name cannot be blank.", nameof(value));
+            throw new ArgumentException(message: "A LaTeX font family name cannot be blank.", paramName: nameof(value));
         }
         if (value.Any(char.IsControl))
         {
-            throw new ArgumentException("A LaTeX font family name cannot contain control characters.", nameof(value));
+            throw new ArgumentException(message: "A LaTeX font family name cannot contain control characters.", paramName: nameof(value));
         }
         if (value.IndexOfAny(TexStructuralCharacters) >= 0)
         {
-            throw new ArgumentException("A LaTeX font family name cannot contain TeX structural characters.", nameof(value));
+            throw new ArgumentException(message: "A LaTeX font family name cannot contain TeX structural characters.", paramName: nameof(value));
         }
         if (value.Contains('/'))
         {
-            throw new ArgumentException("A LaTeX font family name cannot be a path.", nameof(value));
+            throw new ArgumentException(message: "A LaTeX font family name cannot be a path.", paramName: nameof(value));
         }
         if (FontFileExtensions.Any(extension => value.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("A LaTeX font family name cannot identify a font file.", nameof(value));
+            throw new ArgumentException(message: "A LaTeX font family name cannot identify a font file.", paramName: nameof(value));
         }
 
         Value = value;
@@ -82,13 +82,19 @@ public readonly record struct LatexFontRoleArray<T> : IEnumerable<T>
     public T Sans { get; }
     public T Monospace { get; }
 
-    public T this[LatexFontRole role] => role switch
+    public T this[LatexFontRole role]
     {
-        LatexFontRole.Main => Main,
-        LatexFontRole.Sans => Sans,
-        LatexFontRole.Mono => Monospace,
-        _ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
-    };
+        get
+        {
+            return role switch
+            {
+                LatexFontRole.Main => Main,
+                LatexFontRole.Sans => Sans,
+                LatexFontRole.Mono => Monospace,
+                _ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
+            };
+        }
+    }
 
     public static LatexFontRoleArray<T> Create(Func<LatexFontRole, T> valueFactory)
     {
@@ -96,14 +102,14 @@ public readonly record struct LatexFontRoleArray<T> : IEnumerable<T>
         var values = new T[LatexFontRoles.All.Length];
         foreach (var role in LatexFontRoles.All)
         {
-            var index = (int)role;
+            var index = (int) role;
             var value = valueFactory(role);
             values[index] = value;
         }
 
-        var main = values[(int)LatexFontRole.Main];
-        var sans = values[(int)LatexFontRole.Sans];
-        var monospace = values[(int)LatexFontRole.Mono];
+        var main = values[(int) LatexFontRole.Main];
+        var sans = values[(int) LatexFontRole.Sans];
+        var monospace = values[(int) LatexFontRole.Mono];
         return new(
             main: main,
             sans: sans,
@@ -149,10 +155,14 @@ public static class LatexFontRoles
 
 public sealed record LatexFontOptions
 {
+    private static readonly LatexFontFamilyName DefaultMainFamily = new("Liberation Serif");
+    private static readonly LatexFontFamilyName DefaultSansFamily = new("Liberation Sans");
+    private static readonly LatexFontFamilyName DefaultMonospaceFamily = new("Liberation Mono");
+
     private static readonly LatexFontRoleArray<LatexFontFamilyName> DefaultFamilies = new(
-        main: new("Liberation Serif"),
-        sans: new("Liberation Sans"),
-        monospace: new("Liberation Mono"));
+        main: DefaultMainFamily,
+        sans: DefaultSansFamily,
+        monospace: DefaultMonospaceFamily);
     private static readonly LatexFontRoleArray<LatexFontScale?> DefaultScales = new(
         main: null,
         sans: null,
@@ -168,7 +178,7 @@ public sealed record LatexFontOptions
     {
         if (families.Any(static family => family is null))
         {
-            throw new ArgumentException("LaTeX font families cannot contain null.", nameof(families));
+            throw new ArgumentException(message: "LaTeX font families cannot contain null.", paramName: nameof(families));
         }
 
         Families = families;

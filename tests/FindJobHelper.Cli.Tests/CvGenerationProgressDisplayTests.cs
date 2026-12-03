@@ -27,47 +27,53 @@ public sealed class CvGenerationProgressDisplayTests
             {
                 context.BeginModule(CvGenerationModule.ComputingHeights);
                 context.Reporter(CvGenerationModule.ComputingHeights)
-                    .Report(new(1, 1));
+                    .Report(new(CompletedWorkUnits: 1, TotalWorkUnits: 1));
                 context.BeginModule(CvGenerationModule.MatchingExperiences);
                 context.Reporter(CvGenerationModule.MatchingExperiences)
-                    .Report(new(1, 1));
+                    .Report(new(CompletedWorkUnits: 1, TotalWorkUnits: 1));
                 return Task.FromResult(0);
             },
             CancellationToken.None);
 
-        Assert.Contains("Overall", console.Output, StringComparison.Ordinal);
-        Assert.Contains("Current task:", console.Output, StringComparison.Ordinal);
-        Assert.Contains("Matching experiences", console.Output, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Overall", actualString: console.Output, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Current task:", actualString: console.Output, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Matching experiences", actualString: console.Output, StringComparison.Ordinal);
         var renderedLines = console.Lines.ToArray();
         var overallDescriptionLine = Array.FindLastIndex(
             renderedLines,
-            static line => line.TrimEnd() == "Overall");
+            IsOverallLine);
         var currentDescriptionLine = Array.FindLastIndex(renderedLines, static line =>
             line.Contains("Current task:", StringComparison.Ordinal));
+
+        static bool IsOverallLine(string line)
+        {
+            var trimmed = line.AsSpan().TrimEnd();
+            return trimmed.SequenceEqual("Overall");
+        }
         Assert.True(overallDescriptionLine > 0, console.Output);
         Assert.True(
             currentDescriptionLine > overallDescriptionLine,
             console.Output);
         Assert.DoesNotContain(
-            "Overall",
-            renderedLines[overallDescriptionLine - 1],
+            expectedSubstring: "Overall",
+            actualString: renderedLines[overallDescriptionLine - 1],
             StringComparison.Ordinal);
         Assert.Contains(
-            "100%",
-            renderedLines[overallDescriptionLine - 1],
+            expectedSubstring: "100%",
+            actualString: renderedLines[overallDescriptionLine - 1],
             StringComparison.Ordinal);
         Assert.DoesNotContain(
-            "Current task:",
-            renderedLines[currentDescriptionLine - 1],
+            expectedSubstring: "Current task:",
+            actualString: renderedLines[currentDescriptionLine - 1],
             StringComparison.Ordinal);
         Assert.Contains(
-            "100%",
-            renderedLines[currentDescriptionLine - 1],
+            expectedSubstring: "100%",
+            actualString: renderedLines[currentDescriptionLine - 1],
             StringComparison.Ordinal);
         Assert.Equal(
-            renderedLines[overallDescriptionLine - 1]
+            expected: renderedLines[overallDescriptionLine - 1]
                 .Count(static character => character == '━'),
-            renderedLines[currentDescriptionLine - 1]
+            actual: renderedLines[currentDescriptionLine - 1]
                 .Count(static character => character == '━'));
     }
 }

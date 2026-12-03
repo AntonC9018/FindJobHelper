@@ -16,8 +16,8 @@ public sealed class RichTextConverterTests
         var rendered = text.ToLatexString();
 
         Assert.Equal(
-            @"\textbackslash{} \{ \} \# \$ \% \& \_ \^{} \~{}",
-            rendered);
+            expected: @"\textbackslash{} \{ \} \# \$ \% \& \_ \^{} \~{}",
+            actual: rendered);
     }
 
     [Fact]
@@ -32,8 +32,8 @@ public sealed class RichTextConverterTests
         var rendered = text.ToLatexString();
 
         Assert.Equal(
-            @"\textbf{\texttt{\textit{styled\_\&}}}",
-            rendered);
+            expected: @"\textbf{\texttt{\textit{styled\_\&}}}",
+            actual: rendered);
     }
 
     [Fact]
@@ -46,7 +46,10 @@ public sealed class RichTextConverterTests
             {
                 Items =
                 [
-                    new PlainText { Text = "label_ " },
+                    new PlainText
+                    {
+                    Text = "label_ "
+                    },
                     new StyledText
                     {
                         Text = "styled&",
@@ -59,8 +62,8 @@ public sealed class RichTextConverterTests
         var rendered = text.ToLatexString();
 
         Assert.Equal(
-            @"\href{https://example.test/a\_b?x=1\&y=2\#frag\%25}{label\_ \textit{styled\&}}",
-            rendered);
+            expected: @"\href{https://example.test/a\_b?x=1\&y=2\#frag\%25}{label\_ \textit{styled\&}}",
+            actual: rendered);
     }
 
     [Fact]
@@ -70,19 +73,25 @@ public sealed class RichTextConverterTests
         {
             Items =
             [
-                new PlainText { Text = "left&" },
+                new PlainText
+                {
+                Text = "left&"
+                },
                 new StyledText
                 {
                     Text = "middle_",
                     Style = StyleFlags.Bold,
                 },
-                new PlainText { Text = "right%" },
+                new PlainText
+                {
+                Text = "right%"
+                },
             ],
         };
 
         var rendered = text.ToLatexString();
 
-        Assert.Equal(@"left\&\textbf{middle\_}right\%", rendered);
-        Assert.DoesNotContain(@"\textbackslash{}\&", rendered, StringComparison.Ordinal);
+        Assert.Equal(expected: @"left\&\textbf{middle\_}right\%", actual: rendered);
+        Assert.DoesNotContain(expectedSubstring: @"\textbackslash{}\&", actualString: rendered, StringComparison.Ordinal);
     }
 }

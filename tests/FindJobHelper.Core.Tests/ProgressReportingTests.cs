@@ -15,49 +15,54 @@ public sealed class ProgressReportingTests
         double total,
         double expected)
     {
-        Assert.Equal(
-            expected,
-            ProgressMath.Fraction(new(completed, total)));
+        var report = new ProgressReport(CompletedWorkUnits: completed, TotalWorkUnits: total);
+        var fraction = ProgressMath.Fraction(report);
+        Assert.Equal(expected: expected, actual: fraction);
     }
 
     [Fact]
     public void GenerationApis_RequireProgressArguments()
     {
-        Assert.All(
-            typeof(ExperienceSearch)
-                .GetMethods(
-                    BindingFlags.Public
-                    | BindingFlags.NonPublic
-                    | BindingFlags.Instance)
-                .Where(static method => method.Name == nameof(ExperienceSearch.Run)),
-            static method => Assert.Contains(
-                method.GetParameters(),
-                static parameter =>
-                    parameter.ParameterType == typeof(IProgressReporter)));
+        var runMethods = typeof(ExperienceSearch)
+            .GetMethods(
+                BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.Instance)
+            .Where(static method => method.Name == nameof(ExperienceSearch.Run))
+            .ToArray();
+        Assert.All(runMethods, AssertMethodRequiresProgressReporter);
 
         AssertProgressParameter(
             typeof(LatexMeasurementService),
             nameof(LatexMeasurementService.MeasureAsync));
         AssertProgressParameter(
-            typeof(CvTemplate),
+            @type: typeof(CvTemplate),
             nameof(CvTemplate.Generate),
-            typeof(LatexProgressReporters));
+            progressType: typeof(LatexProgressReporters));
         AssertProgressParameter(
             typeof(CvMarkdownRenderer),
             "Render");
         AssertProgressParameter(
             typeof(ILatexMeasurementRunner),
             nameof(ILatexMeasurementRunner.MeasureAsync));
+
+        static void AssertMethodRequiresProgressReporter(MethodInfo method)
+        {
+            var parameters = method.GetParameters();
+            Assert.Contains(
+                parameters,
+                static parameter => parameter.ParameterType == typeof(IProgressReporter));
+        }
     }
 
     [Fact]
     public void NoOpReporter_IsReusableSingleton()
     {
         Assert.Same(
-            NoOpProgressReporter.Instance,
-            NoOpProgressReporter.Instance);
+            expected: NoOpProgressReporter.Instance,
+            actual: NoOpProgressReporter.Instance);
 
-        NoOpProgressReporter.Instance.Report(new(1, 1, "done"));
+        NoOpProgressReporter.Instance.Report(new(CompletedWorkUnits: 1, TotalWorkUnits: 1, "done"));
     }
 
     private static void AssertProgressParameter(
@@ -73,13 +78,17 @@ public sealed class ProgressReportingTests
                 | BindingFlags.Instance)
             .Where(method => method.Name == methodName)
             .ToArray();
+        var expectedProgressType = progressType ?? typeof(IProgressReporter);
 
         Assert.NotEmpty(methods);
-        Assert.All(
-            methods,
-            method => Assert.Contains(
-                method.GetParameters(),
-                parameter => parameter.ParameterType
-                    == (progressType ?? typeof(IProgressReporter))));
+        Assert.All(methods, AssertMethodHasProgressType);
+
+        void AssertMethodHasProgressType(MethodInfo method)
+        {
+            var parameters = method.GetParameters();
+            Assert.Contains(
+                parameters,
+                parameter => parameter.ParameterType == expectedProgressType);
+        }
     }
 }

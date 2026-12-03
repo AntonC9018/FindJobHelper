@@ -49,8 +49,8 @@ public sealed record CvMeasurementSnapshot : ICvMeasurementResult
         FreshPageExplicitStaticSections =
             freshPageExplicitStaticSections
             ?? currentPageCompleteSections.ToDictionary(
-                static pair => pair.Key,
-                pair => pair.Value.ScaledPoints == 0
+                keySelector: static pair => pair.Key,
+                elementSelector: pair => pair.Value.ScaledPoints == 0
                     ? LatexHeight.Zero
                     : new LatexHeight(checked(
                         pair.Value.ScaledPoints
@@ -102,28 +102,36 @@ public sealed record CvMeasurementSnapshot : ICvMeasurementResult
         => GetRequired(FreshPageSectionChrome, section, "fresh-page section chrome");
 
     public LatexHeight GetCurrentPageSplitSectionStartHeight(Section section)
-        => GetRequired(
-            CurrentPageSplitSectionStart,
-            section,
-            "current-page split-section start");
+    {
+        return GetRequired(
+                CurrentPageSplitSectionStart,
+                section,
+                "current-page split-section start");
+    }
 
     public LatexHeight GetFreshPageSplitSectionStartHeight(Section section)
-        => GetRequired(
-            FreshPageSplitSectionStart,
-            section,
-            "fresh-page split-section start");
+    {
+        return GetRequired(
+                FreshPageSplitSectionStart,
+                section,
+                "fresh-page split-section start");
+    }
 
     public LatexHeight GetCurrentPageExplicitStaticSectionHeight(Section section)
-        => GetRequired(
-            CurrentPageExplicitStaticSections,
-            section,
-            "current-page explicit static section");
+    {
+        return GetRequired(
+                CurrentPageExplicitStaticSections,
+                section,
+                "current-page explicit static section");
+    }
 
     public LatexHeight GetFreshPageExplicitStaticSectionHeight(Section section)
-        => GetRequired(
-            FreshPageExplicitStaticSections,
-            section,
-            "fresh-page explicit static section");
+    {
+        return GetRequired(
+                FreshPageExplicitStaticSections,
+                section,
+                "fresh-page explicit static section");
+    }
 
     public LatexHeight DeriveFreshPageSectionHeight(
         Section section,
@@ -131,8 +139,7 @@ public sealed record CvMeasurementSnapshot : ICvMeasurementResult
     {
         if (currentPageSectionHeight.ScaledPoints < 0)
         {
-            throw new CvMeasurementInvariantException(
-                $"Current-page height for section '{section}' cannot be negative.");
+            throw CvMeasurementInvariantException.NegativeCurrentPageSectionHeight(section);
         }
         if (currentPageSectionHeight.ScaledPoints == 0)
         {
@@ -145,8 +152,7 @@ public sealed record CvMeasurementSnapshot : ICvMeasurementResult
             + GetFreshPageSectionChromeHeight(section).ScaledPoints);
         if (height < 0)
         {
-            throw new CvMeasurementInvariantException(
-                $"Derived fresh-page height for section '{section}' cannot be negative.");
+            throw CvMeasurementInvariantException.NegativeDerivedFreshPageHeight(section);
         }
 
         return new(height);
@@ -171,24 +177,26 @@ public sealed record CvMeasurementSnapshot : ICvMeasurementResult
         LatexHeight documentHeader,
         LatexHeight documentFooter,
         LatexHeight usablePageHeight)
-        => new(
-            experienceItems: experienceItems.ToFrozenDictionary(),
-            experienceHeadings: experienceHeadings.ToFrozenDictionary(),
-            experienceChrome: experienceChrome.ToFrozenDictionary(),
-            currentPageCompleteSections: currentPageCompleteSections.ToFrozenDictionary(),
-            currentPageSectionChrome: currentPageSectionChrome.ToFrozenDictionary(),
-            freshPageSectionChrome: freshPageSectionChrome.ToFrozenDictionary(),
-            documentHeader: documentHeader,
-            documentFooter: documentFooter,
-            usablePageHeight: usablePageHeight,
-            currentPageSplitSectionStart: currentPageSplitSectionStart.ToFrozenDictionary(),
-            freshPageSplitSectionStart: freshPageSplitSectionStart.ToFrozenDictionary(),
-            splitSectionEnd: splitSectionEnd,
-            freshPageContinuation: freshPageContinuation,
-            currentPageExplicitStaticSections:
-                currentPageExplicitStaticSections.ToFrozenDictionary(),
-            freshPageExplicitStaticSections:
-                freshPageExplicitStaticSections.ToFrozenDictionary());
+    {
+        return new(
+                experienceItems: experienceItems.ToFrozenDictionary(),
+                experienceHeadings: experienceHeadings.ToFrozenDictionary(),
+                experienceChrome: experienceChrome.ToFrozenDictionary(),
+                currentPageCompleteSections: currentPageCompleteSections.ToFrozenDictionary(),
+                currentPageSectionChrome: currentPageSectionChrome.ToFrozenDictionary(),
+                freshPageSectionChrome: freshPageSectionChrome.ToFrozenDictionary(),
+                documentHeader: documentHeader,
+                documentFooter: documentFooter,
+                usablePageHeight: usablePageHeight,
+                currentPageSplitSectionStart: currentPageSplitSectionStart.ToFrozenDictionary(),
+                freshPageSplitSectionStart: freshPageSplitSectionStart.ToFrozenDictionary(),
+                splitSectionEnd: splitSectionEnd,
+                freshPageContinuation: freshPageContinuation,
+                currentPageExplicitStaticSections:
+                    currentPageExplicitStaticSections.ToFrozenDictionary(),
+                freshPageExplicitStaticSections:
+                    freshPageExplicitStaticSections.ToFrozenDictionary());
+    }
 
     private static LatexHeight GetRequired<TKey>(
         IReadOnlyDictionary<TKey, LatexHeight> values,
@@ -201,16 +209,53 @@ public sealed record CvMeasurementSnapshot : ICvMeasurementResult
             return height;
         }
 
-        throw new KeyNotFoundException(
-            $"The CV measurement snapshot does not contain {description} ID '{id}'.");
+        throw MissingMeasurementSnapshotEntryException.Create(
+            description: description,
+            id: id);
+    }
+}
+
+internal sealed class MissingMeasurementSnapshotEntryException : KeyNotFoundException
+{
+    private MissingMeasurementSnapshotEntryException(
+        string entryDescription,
+        string entryId,
+        string message)
+        : base(message)
+    {
+        EntryDescription = entryDescription;
+        EntryId = entryId;
+    }
+
+    public string EntryDescription { get; }
+
+    public string EntryId { get; }
+
+    public static MissingMeasurementSnapshotEntryException Create<TKey>(
+        string description,
+        TKey id)
+        where TKey : notnull
+    {
+        var entryId = id.ToString() ?? string.Empty;
+        var message = $"The CV measurement snapshot does not contain {description} ID '{entryId}'.";
+        return new(
+            entryDescription: description,
+            entryId: entryId,
+            message: message);
     }
 }
 
 internal readonly record struct MeasurementCorrelationId(int Value)
 {
-    public LatexProgressMarkerId ProgressMarkerId => new(
-        LatexProgressMarkerCategory.Measurement,
-        Value);
+    public LatexProgressMarkerId ProgressMarkerId
+    {
+        get
+        {
+            return new(
+                LatexProgressMarkerCategory.Measurement,
+                Value);
+        }
+    }
 
     public override string ToString() => ProgressMarkerId.ToString();
 }
@@ -264,34 +309,34 @@ internal static class RichTextCanonicalHasher
     private static readonly RichTextVisitationMap VisitationMap = RichTextVisitorDefaults.CreateBuilder()
         .Override<RichText>(next => (node, visitor) =>
         {
-            Write(visitor, "node", "RichText");
-            Write(visitor, "children", node.Items.Length);
-            Write(visitor, "boundary", "begin");
+            WriteString(visitor, name: "node", value: "RichText");
+            WriteInt32(visitor, name: "children", value: node.Items.Length);
+            WriteString(visitor, name: "boundary", value: "begin");
             next(node, visitor);
-            Write(visitor, "boundary", "end");
+            WriteString(visitor, name: "boundary", value: "end");
         })
         .Override<Href>(next => (node, visitor) =>
         {
-            Write(visitor, "node", "Href");
-            Write(visitor, "url", node.Url.AbsoluteUri);
-            Write(visitor, "children", 1);
-            Write(visitor, "boundary", "begin");
+            WriteString(visitor, name: "node", value: "Href");
+            WriteString(visitor, name: "url", value: node.Url.AbsoluteUri);
+            WriteInt32(visitor, name: "children", value: 1);
+            WriteString(visitor, name: "boundary", value: "begin");
             next(node, visitor);
-            Write(visitor, "boundary", "end");
+            WriteString(visitor, name: "boundary", value: "end");
         })
         .Override<PlainText>(next => (node, visitor) =>
         {
-            Write(visitor, "node", "PlainText");
-            Write(visitor, "text", node.Text);
-            Write(visitor, "children", 0);
+            WriteString(visitor, name: "node", value: "PlainText");
+            WriteString(visitor, name: "text", value: node.Text);
+            WriteInt32(visitor, name: "children", value: 0);
             next(node, visitor);
         })
         .Override<StyledText>(next => (node, visitor) =>
         {
-            Write(visitor, "node", "StyledText");
-            Write(visitor, "text", node.Text);
-            Write(visitor, "style", (int) node.Style);
-            Write(visitor, "children", 0);
+            WriteString(visitor, name: "node", value: "StyledText");
+            WriteString(visitor, name: "text", value: node.Text);
+            WriteInt32(visitor, name: "style", value: (int) node.Style);
+            WriteInt32(visitor, name: "children", value: 0);
             next(node, visitor);
         })
         .Build();
@@ -306,18 +351,23 @@ internal static class RichTextCanonicalHasher
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    private static void Write(RichTextVisitor visitor, string name, string value)
+    private static void WriteString(RichTextVisitor visitor, string name, string value)
     {
-        FeedField(visitor.Data.Get(HashKey), Encoding.UTF8.GetBytes(name));
-        FeedField(visitor.Data.Get(HashKey), Encoding.UTF8.GetBytes(value));
+        var hash = visitor.Data.Get(HashKey);
+        var nameBytes = Encoding.UTF8.GetBytes(name);
+        var valueBytes = Encoding.UTF8.GetBytes(value);
+        FeedField(hash, nameBytes);
+        FeedField(hash, valueBytes);
     }
 
-    private static void Write(RichTextVisitor visitor, string name, int value)
+    private static void WriteInt32(RichTextVisitor visitor, string name, int value)
     {
-        FeedField(visitor.Data.Get(HashKey), Encoding.UTF8.GetBytes(name));
+        var hash = visitor.Data.Get(HashKey);
+        var nameBytes = Encoding.UTF8.GetBytes(name);
+        FeedField(hash, nameBytes);
         Span<byte> bytes = stackalloc byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(bytes, value);
-        FeedField(visitor.Data.Get(HashKey), bytes);
+        FeedField(hash, bytes);
     }
 
     private static void FeedField(IncrementalHash hash, ReadOnlySpan<byte> value)

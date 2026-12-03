@@ -30,12 +30,14 @@ internal static class LatexResultTestExtensions
         IProgressReporter progress,
         CancellationToken cancellationToken)
     {
+        var runRequest = new LatexMeasurementRunRequest(
+            TemplatePath: templatePath,
+            Requests: requests,
+            FontOptions: LatexFontOptions.Default,
+            Options: LatexExecutionOptions.Empty);
         var result = await runner.MeasureAsync(
-            templatePath,
-            requests,
+            runRequest,
             progress,
-            LatexFontOptions.Default,
-            LatexExecutionOptions.Empty,
             cancellationToken);
         return Assert.IsType<SuccessfulLatexMeasurementRun>(result).Measurements;
     }

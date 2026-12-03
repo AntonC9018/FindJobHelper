@@ -67,9 +67,7 @@ internal sealed partial class LatexmkProgressParser
                         if (passNumber > CvTemplate.ExpectedXeLatexPassCount)
                         {
                             _overrunDetail =
-                                "Rendering PDF — taking longer than expected: " +
-                                $"XeLaTeX pass {passNumber}; expected " +
-                                CvTemplate.ExpectedXeLatexPassCount;
+                                $"Rendering PDF — taking longer than expected: XeLaTeX pass {passNumber}; expected {CvTemplate.ExpectedXeLatexPassCount}";
                         }
                         Report();
                         return;
@@ -80,9 +78,7 @@ internal sealed partial class LatexmkProgressParser
                             > CvTemplate.ExpectedPdfConversionPassCount)
                         {
                             _overrunDetail =
-                                "Rendering PDF — taking longer than expected: " +
-                                $"xdvipdfmx pass {passNumber}; expected " +
-                                CvTemplate.ExpectedPdfConversionPassCount;
+                                $"Rendering PDF — taking longer than expected: xdvipdfmx pass {passNumber}; expected {CvTemplate.ExpectedPdfConversionPassCount}";
                         }
                         Report();
                         return;
@@ -168,15 +164,16 @@ internal sealed partial class LatexmkProgressParser
             return baseDetail;
         }
 
+        var expectedPassCount = CvTemplate.ExpectedXeLatexPassCount.ToString(CultureInfo.InvariantCulture);
+        var passText = pass.ToString(CultureInfo.InvariantCulture);
         var passDetail = pass <= CvTemplate.ExpectedXeLatexPassCount
-            ? $"{pass.ToString(CultureInfo.InvariantCulture)}/{CvTemplate.ExpectedXeLatexPassCount.ToString(CultureInfo.InvariantCulture)}"
-            : pass.ToString(CultureInfo.InvariantCulture);
-        return $"{baseDetail} — XeLaTeX {passDetail} — " +
-            $"{bullet.Section} / {bullet.ExperienceTitle} — " +
-            $"bullet {bullet.ItemNumber.ToString(CultureInfo.InvariantCulture)}/" +
-            $"{bullet.ItemCount.ToString(CultureInfo.InvariantCulture)} " +
-            $"({bullet.MarkerId.Value.ToString(CultureInfo.InvariantCulture)}/" +
-            $"{_renderProgressPlan.Bullets.Length.ToString(CultureInfo.InvariantCulture)} overall)";
+            ? $"{passText}/{expectedPassCount}"
+            : passText;
+        var itemNumber = bullet.ItemNumber.ToString(CultureInfo.InvariantCulture);
+        var itemCount = bullet.ItemCount.ToString(CultureInfo.InvariantCulture);
+        var markerNumber = bullet.MarkerId.Value.ToString(CultureInfo.InvariantCulture);
+        var totalBullets = _renderProgressPlan.Bullets.Length.ToString(CultureInfo.InvariantCulture);
+        return $"{baseDetail} — XeLaTeX {passDetail} — {bullet.Section} / {bullet.ExperienceTitle} — bullet {itemNumber}/{itemCount} ({markerNumber}/{totalBullets} overall)";
     }
 
     private readonly record struct CompletedRenderBullet(
@@ -199,7 +196,12 @@ internal sealed partial class LatexmkProgressParser
             return false;
         }
 
-        return passNumber > 0;
+        if (passNumber > 0)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private bool TryResolveRenderBullet(

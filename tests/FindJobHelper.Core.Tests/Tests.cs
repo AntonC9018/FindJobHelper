@@ -20,7 +20,7 @@ public sealed class SomeTests
         url
         Regular text
         """;
-        Assert.Equal(expected, text.ToString());
+        Assert.Equal(expected: expected, actual: text.ToString());
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class SomeTests
                 },
             ],
         };
-        var ret = EqualityCheckVisitor.Compare(text, expected) ?? [];
+        var ret = EqualityCheckVisitor.Compare(a: text, b: expected) ?? [];
         Assert.Empty(ret);
     }
 
@@ -174,7 +174,12 @@ public static class EqualityCheckVisitor
             return false;
         }
 
-        return left.Style.Equals(right.Style);
+        if (!left.Style.Equals(right.Style))
+        {
+            return false;
+        }
+
+        return true;
     }
 
 
@@ -188,9 +193,11 @@ public static class EqualityCheckVisitor
                 var frame = c.Data.Get(StackKey).CurrentFrame!;
                 if (frame.Node is not T currentNode)
                 {
-                    AddError(c, $"Node types not equal: '{frame.Node.GetType()}' and '{typeof(T)}' with values '{frame.Node}' and '{node}'");
+                    var currentNodeType = frame.Node.GetType();
+                    var message = $"Node types not equal: '{currentNodeType}' and '{typeof(T)}' with values '{frame.Node}' and '{node}'";
+                    AddError(c, message);
                 }
-                else if (!compareValue(currentNode, node))
+                else if (!compareValue(arg1: currentNode, arg2: node))
                 {
                     AddError(c, $"'{currentNode}' and '{node}' value not equal");
                 }

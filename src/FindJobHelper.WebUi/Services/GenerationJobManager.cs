@@ -28,13 +28,55 @@ public sealed record GenerationJobSnapshot(
     string? Error,
     IReadOnlyList<string> Artifacts);
 
+public sealed class GenerationJobStartException : InvalidOperationException
+{
+    private GenerationJobStartException(
+        string message,
+        string? applicationKey = null,
+        string? path = null)
+        : base(message)
+    {
+        ApplicationKey = applicationKey;
+        Path = path;
+    }
+
+    public string? ApplicationKey { get; }
+
+    public string? Path { get; }
+
+    internal static GenerationJobStartException FolderNotFound(string applicationKey)
+    {
+        var message = $"No application folder found for key '{applicationKey}'.";
+        return new GenerationJobStartException(message: message, applicationKey: applicationKey);
+    }
+
+    internal static GenerationJobStartException MissingConfig(string folder)
+    {
+        var message = $"The application folder does not contain config.json: '{folder}'.";
+        return new GenerationJobStartException(message: message, path: folder);
+    }
+
+    internal static GenerationJobStartException MissingDatabase(string databasePath)
+    {
+        var message =
+            $"The experience database DLL was not found at '{databasePath}'. Rebuild the database first.";
+        return new GenerationJobStartException(message: message, path: databasePath);
+    }
+
+    internal static GenerationJobStartException InvalidOutputDirectory(string error, string? requested)
+    {
+        return new GenerationJobStartException(message: error, path: requested);
+    }
+}
+
 /// <summary>
-/// Runs CV generations through <see cref="CvGenerationPipeline"/>, one at a
-/// time, tracking progress for the UI. Jobs keep running if the browser
-/// disconnects; the client polls the job id.
+/// Runs CV generations through <see cref="CvGenerationPipeline"/> sequentially,
+/// tracking progress snapshots for UI polling.
 /// </summary>
 public sealed class GenerationJobManager : IDisposable
 {
+    private const int MaxRetainedJobs = 50;
+
     private readonly SemaphoreSlim _generationGate = new(initialCount: 1, maxCount: 1);
     private readonly Dictionary<string, GenerationJob> _jobs = new();
     private readonly object _jobsSync = new();
@@ -65,7 +107,12 @@ public sealed class GenerationJobManager : IDisposable
     {
         lock (_jobsSync)
         {
-            return _jobs.TryGetValue(id, out var job) ? job.Snapshot() : null;
+            if (_jobs.TryGetValue(id, out var job))
+            {
+                return job.Snapshot();
+            }
+
+            return null;
         }
     }
 
@@ -86,25 +133,40 @@ public sealed class GenerationJobManager : IDisposable
         string? outputDirectory,
         CancellationToken cancellationToken)
     {
-        var folder = await _catalog.ResolveFolderAsync(applicationKey, cancellationToken)
-            ?? throw new InvalidOperationException(
-                $"No application folder found for key '{applicationKey}'.");
+        var folder = await _catalog.ResolveFolderAsync(applicationKey, cancellationToken);
+        if (folder is null)
+        {
+            throw GenerationJobStartException.FolderNotFound(applicationKey);
+        }
+
         var configPath = Path.Combine(folder, "config.json");
         if (!File.Exists(configPath))
         {
-            throw new InvalidOperationException(
-                $"The application folder does not contain config.json: '{folder}'.");
+            throw GenerationJobStartException.MissingConfig(folder);
         }
 
         var databasePath = _options.DatabasePathOrDefault;
         if (!File.Exists(databasePath))
         {
-            throw new InvalidOperationException(
-                $"The experience database DLL was not found at '{databasePath}'. Rebuild the database first.");
+            throw GenerationJobStartException.MissingDatabase(databasePath);
         }
 
-        var resolvedOutputDirectory = ResolveOutputDirectory(folder, outputDirectory);
-        var job = new GenerationJob(applicationKey, folder, debug);
+        var outputValid = ApplicationPathGuard.TryResolveOutputDirectory(
+            folder: folder,
+            requested: outputDirectory,
+            fullPath: out var resolvedOutputDirectory,
+            error: out var outputError);
+        if (!outputValid)
+        {
+            throw GenerationJobStartException.InvalidOutputDirectory(
+                error: outputError!,
+                requested: outputDirectory);
+        }
+
+        var job = new GenerationJob(
+            applicationKey: applicationKey,
+            folderPath: folder,
+            debug: debug);
         lock (_jobsSync)
         {
             PruneFinishedJobsLocked();
@@ -112,88 +174,20 @@ public sealed class GenerationJobManager : IDisposable
         }
 
         _ = Task.Run(
-            () => RunJobAsync(job, configPath, databasePath, resolvedOutputDirectory),
+            () => RunJobAsync(
+                job: job,
+                configPath: configPath,
+                databasePath: databasePath,
+                outputDirectory: resolvedOutputDirectory!),
             CancellationToken.None);
         return job.Snapshot();
-    }
-
-    private static string ResolveOutputDirectory(string jobFolder, string? requested)
-    {
-        if (string.IsNullOrWhiteSpace(requested))
-        {
-            return jobFolder;
-        }
-
-        if (Path.IsPathRooted(requested))
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' must be inside the application folder.");
-        }
-
-        string combined;
-        try
-        {
-            combined = Path.Combine(jobFolder, requested);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' is not valid: {ex.Message}");
-        }
-        catch (NotSupportedException ex)
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' is not valid: {ex.Message}");
-        }
-
-        string fullPath;
-        try
-        {
-            fullPath = Path.GetFullPath(combined);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' is not valid: {ex.Message}");
-        }
-        catch (PathTooLongException ex)
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' is not valid: {ex.Message}");
-        }
-        catch (NotSupportedException ex)
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' is not valid: {ex.Message}");
-        }
-
-        var folderFullPath = Path.GetFullPath(jobFolder);
-        var comparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-        if (string.Equals(fullPath, folderFullPath, comparison))
-        {
-            return fullPath;
-        }
-
-        var trimmedFolder = folderFullPath.TrimEnd(
-            Path.DirectorySeparatorChar,
-            Path.AltDirectorySeparatorChar);
-        var prefix = trimmedFolder + Path.DirectorySeparatorChar;
-        if (!fullPath.StartsWith(prefix, comparison))
-        {
-            throw new InvalidOperationException(
-                $"Output directory '{requested}' must be inside the application folder.");
-        }
-
-        return fullPath;
     }
 
     private async Task RunJobAsync(
         GenerationJob job,
         string configPath,
         string databasePath,
-        string? outputDirectory)
+        string outputDirectory)
     {
         await _generationGate.WaitAsync();
         try
@@ -203,14 +197,15 @@ public sealed class GenerationJobManager : IDisposable
             var configuration = await CvSelectionConfigurationLoader.LoadAsync(
                 configPath,
                 CancellationToken.None);
+            var workspaceConfigPath = string.IsNullOrWhiteSpace(_options.WorkspaceConfigFilePath)
+                ? null
+                : _options.WorkspaceConfigFilePath;
             var request = new CvGenerationPipelineRequest
             {
                 Config = configuration,
                 ExperienceDatabasePath = shadowDatabasePath,
-                WorkspaceConfigPath = string.IsNullOrWhiteSpace(_options.WorkspaceConfigFilePath)
-                    ? null
-                    : _options.WorkspaceConfigFilePath,
-                OutputDirectory = outputDirectory ?? job.FolderPath,
+                WorkspaceConfigPath = workspaceConfigPath,
+                OutputDirectory = outputDirectory,
                 OutputFormat = CvOutputFormat.Tex,
                 Debug = job.Debug,
                 ProgressDisplay = new JobProgressDisplay(job),
@@ -250,7 +245,11 @@ public sealed class GenerationJobManager : IDisposable
             return;
         }
 
-        var isAdded = string.Equals(application.State, ApplicationState.Added.ToWireName(), StringComparison.Ordinal);
+        var addedWireName = ApplicationState.Added.ToWireName();
+        var isAdded = string.Equals(
+            a: application.State,
+            b: addedWireName,
+            comparisonType: StringComparison.Ordinal);
         if (!isAdded)
         {
             return;
@@ -265,19 +264,18 @@ public sealed class GenerationJobManager : IDisposable
 
     private void PruneFinishedJobsLocked()
     {
-        if (_jobs.Count <= 50)
+        if (_jobs.Count <= MaxRetainedJobs)
         {
             return;
         }
 
         var finishedIds = _jobs
-            .Where(static pair => pair.Value.State
-                is GenerationJobState.Succeeded
-                or GenerationJobState.Failed)
+            .Where(static pair => pair.Value.State is GenerationJobState.Succeeded or GenerationJobState.Failed)
             .OrderBy(static pair => pair.Value.FinishedUtc)
             .Select(static pair => pair.Key)
             .ToList();
-        var removeCount = Math.Min(finishedIds.Count, _jobs.Count - 50);
+        var overflowCount = _jobs.Count - MaxRetainedJobs;
+        var removeCount = Math.Min(finishedIds.Count, overflowCount);
         foreach (var id in finishedIds.Take(removeCount))
         {
             _jobs.Remove(id);
@@ -387,7 +385,8 @@ public sealed class GenerationJobManager : IDisposable
             ArgumentNullException.ThrowIfNull(plan);
             ArgumentNullException.ThrowIfNull(action);
             cancellationToken.ThrowIfCancellationRequested();
-            var context = new CvGenerationProgressContext(plan, new JobProgressSink(job));
+            var sink = new JobProgressSink(job);
+            var context = new CvGenerationProgressContext(plan, sink);
             try
             {
                 var result = await action(context);

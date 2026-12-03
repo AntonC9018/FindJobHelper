@@ -63,8 +63,8 @@ public sealed class JsonCvSelectionConfiguration : JsonCvDocumentConfiguration
                     "'limitToOnePage' cannot be supplied with object-form 'sectionOrder' because the page count is derived from the layout.");
             }
             if (TryGetExplicitPageCountConflict(
-                    out var configuredPageCount,
-                    out var layoutPageCount))
+                    configuredPageCount: out var configuredPageCount,
+                    layoutPageCount: out var layoutPageCount))
             {
                 errors.Add(
                     $"'pageCount' is {configuredPageCount}, but object-form 'sectionOrder' defines {layoutPageCount} page(s).");
@@ -172,7 +172,12 @@ public sealed class JsonCvSelectionConfiguration : JsonCvDocumentConfiguration
 
             configuredPageCount = pageCountValue;
             layoutPageCount = pageLayout.PageCount;
-            return configuredPageCount != layoutPageCount;
+            if (configuredPageCount != layoutPageCount)
+            {
+                return true;
+            }
+
+            return false;
         }
 
         bool HasConflictingPageCountOptions()
@@ -181,8 +186,12 @@ public sealed class JsonCvSelectionConfiguration : JsonCvDocumentConfiguration
             {
                 return false;
             }
+            if (IsPageCountSpecified)
+            {
+                return true;
+            }
 
-            return IsPageCountSpecified;
+            return false;
         }
 
         bool HasInvalidPageCount()
@@ -191,8 +200,12 @@ public sealed class JsonCvSelectionConfiguration : JsonCvDocumentConfiguration
             {
                 return false;
             }
+            if (PageCount is null or <= 0)
+            {
+                return true;
+            }
 
-            return PageCount is null or <= 0;
+            return false;
         }
     }
 
@@ -216,8 +229,12 @@ public sealed class JsonCvSelectionConfiguration : JsonCvDocumentConfiguration
             {
                 return false;
             }
+            if (!LimitToOnePage)
+            {
+                return true;
+            }
 
-            return !LimitToOnePage;
+            return false;
         }
     }
 
@@ -268,7 +285,12 @@ public sealed class MmrConfiguration
                 return true;
             }
 
-            return relevanceWeight is < 0 or > 1;
+            if (relevanceWeight is < 0 or > 1)
+            {
+                return true;
+            }
+
+            return false;
         }
 
         bool HasInvalidSaturationPenalty()
@@ -283,7 +305,12 @@ public sealed class MmrConfiguration
                 return true;
             }
 
-            return saturationPenalty < 0;
+            if (saturationPenalty < 0)
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 

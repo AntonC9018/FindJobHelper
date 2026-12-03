@@ -15,7 +15,8 @@ public static class ExperienceProjectBuilder
     public static string GetOutputDllPath(string projectFile, string outputDirectory)
     {
         var projectName = Path.GetFileNameWithoutExtension(projectFile);
-        return Path.Combine(outputDirectory, projectName + ".dll");
+        var dllFileName = $"{projectName}.dll";
+        return Path.Combine(outputDirectory, dllFileName);
     }
 
     public static async Task<string> BuildAsync(
@@ -26,8 +27,7 @@ public static class ExperienceProjectBuilder
         var fullProjectFile = Path.GetFullPath(projectFile);
         if (!File.Exists(fullProjectFile))
         {
-            throw new ExperienceProjectBuildException(
-                $"Experience project was not found at '{fullProjectFile}'.");
+            throw ExperienceProjectBuildException.ProjectNotFound(fullProjectFile);
         }
 
         Directory.CreateDirectory(outputDirectory);
@@ -45,19 +45,21 @@ public static class ExperienceProjectBuilder
         var result = await command.ExecuteBufferedAsync(cancellationToken);
         if (result.ExitCode != 0)
         {
-            throw new ExperienceProjectBuildException(
-                $"Building the experience project '{fullProjectFile}' failed "
-                + $"with exit code {result.ExitCode}."
-                + Environment.NewLine
-                + SelectErrorOutput(result.StandardOutput, result.StandardError));
+            var errorOutput = SelectErrorOutput(
+                standardOutput: result.StandardOutput,
+                standardError: result.StandardError);
+            throw ExperienceProjectBuildException.BuildFailed(
+                projectFile: fullProjectFile,
+                exitCode: result.ExitCode,
+                errorOutput: errorOutput);
         }
 
-        var dllPath = GetOutputDllPath(fullProjectFile, outputDirectory);
+        var dllPath = GetOutputDllPath(projectFile: fullProjectFile, outputDirectory: outputDirectory);
         if (!File.Exists(dllPath))
         {
-            throw new ExperienceProjectBuildException(
-                $"The build reported success but the experience database DLL "
-                + $"was not found at '{dllPath}'.");
+            throw ExperienceProjectBuildException.MissingBuildOutput(
+                projectFile: fullProjectFile,
+                dllPath: dllPath);
         }
 
         return dllPath;
@@ -81,8 +83,52 @@ public static class ExperienceProjectBuilder
 
 public sealed class ExperienceProjectBuildException : Exception
 {
-    public ExperienceProjectBuildException(string message)
+    public ExperienceProjectBuildException(
+        string message,
+        string? projectFile = null,
+        int? exitCode = null,
+        string? dllPath = null)
         : base(message)
     {
+        ProjectFile = projectFile;
+        ExitCode = exitCode;
+        DllPath = dllPath;
+    }
+
+    public string? ProjectFile { get; }
+
+    public int? ExitCode { get; }
+
+    public string? DllPath { get; }
+
+    internal static ExperienceProjectBuildException ProjectNotFound(string projectFile)
+    {
+        var message = $"Experience project was not found at '{projectFile}'.";
+        return new ExperienceProjectBuildException(message: message, projectFile: projectFile);
+    }
+
+    internal static ExperienceProjectBuildException BuildFailed(
+        string projectFile,
+        int exitCode,
+        string errorOutput)
+    {
+        var message =
+            $"Building the experience project '{projectFile}' failed with exit code {exitCode}.{Environment.NewLine}{errorOutput}";
+        return new ExperienceProjectBuildException(
+            message: message,
+            projectFile: projectFile,
+            exitCode: exitCode);
+    }
+
+    internal static ExperienceProjectBuildException MissingBuildOutput(
+        string projectFile,
+        string dllPath)
+    {
+        var message =
+            $"The build reported success but the experience database DLL was not found at '{dllPath}'.";
+        return new ExperienceProjectBuildException(
+            message: message,
+            projectFile: projectFile,
+            dllPath: dllPath);
     }
 }

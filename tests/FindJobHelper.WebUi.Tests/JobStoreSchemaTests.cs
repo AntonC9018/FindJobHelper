@@ -91,9 +91,9 @@ public sealed class JobStoreSchemaTests : IDisposable
 
     public JobStoreSchemaTests()
     {
-        _databasePath = Path.Combine(
-            Path.GetTempPath(),
-            $"webui-schema-{Guid.NewGuid():N}.db");
+        var tempRoot = Path.GetTempPath();
+        var runId = Guid.NewGuid().ToString("N");
+        _databasePath = Path.Combine(tempRoot, $"webui-schema-{runId}.db");
     }
 
     public void Dispose()
@@ -112,8 +112,8 @@ public sealed class JobStoreSchemaTests : IDisposable
 
         var stored = await FindApplicationByFolderAsync("42_engineer_example");
         Assert.Null(stored);
-        Assert.Equal(0, await CountAsync("applications"));
-        Assert.Equal(0, await CountAsync("application_events"));
+        Assert.Equal(expected: 0, actual: await CountAsync("applications"));
+        Assert.Equal(expected: 0, actual: await CountAsync("application_events"));
     }
 
     [Fact]
@@ -126,15 +126,15 @@ public sealed class JobStoreSchemaTests : IDisposable
 
         var sent = await FindApplicationByFolderAsync("42_engineer_example");
         Assert.NotNull(sent);
-        Assert.Equal("sent", sent.State);
-        Assert.Equal(7, sent.RecruiterId);
+        Assert.Equal(expected: "sent", actual: sent.State);
+        Assert.Equal(expected: 7, actual: sent.RecruiterId);
 
         var closed = await FindApplicationByFolderAsync("43_closed_example");
         Assert.NotNull(closed);
-        Assert.Equal("n/a", closed.State);
-        Assert.Equal("closed", closed.StateNote);
-        Assert.Equal(2, await CountAsync("applications"));
-        Assert.Equal(4, await CountAsync("application_events"));
+        Assert.Equal(expected: "n/a", actual: closed.State);
+        Assert.Equal(expected: "closed", actual: closed.StateNote);
+        Assert.Equal(expected: 2, actual: await CountAsync("applications"));
+        Assert.Equal(expected: 4, actual: await CountAsync("application_events"));
     }
 
     [Theory]
@@ -155,7 +155,7 @@ public sealed class JobStoreSchemaTests : IDisposable
 
         var updated = await command.ExecuteNonQueryAsync(CancellationToken.None);
 
-        Assert.Equal(1, updated);
+        Assert.Equal(expected: 1, actual: updated);
     }
 
     [Theory]
@@ -178,7 +178,7 @@ public sealed class JobStoreSchemaTests : IDisposable
 
         var inserted = await command.ExecuteNonQueryAsync(CancellationToken.None);
 
-        Assert.Equal(1, inserted);
+        Assert.Equal(expected: 1, actual: inserted);
     }
 
     [Fact]
@@ -189,8 +189,8 @@ public sealed class JobStoreSchemaTests : IDisposable
         await store.EnsureSchemaAsync(CancellationToken.None);
         await store.EnsureSchemaAsync(CancellationToken.None);
 
-        Assert.Equal(2, await CountAsync("applications"));
-        Assert.Equal(4, await CountAsync("application_events"));
+        Assert.Equal(expected: 2, actual: await CountAsync("applications"));
+        Assert.Equal(expected: 4, actual: await CountAsync("application_events"));
     }
 
     [Fact]
@@ -203,29 +203,32 @@ public sealed class JobStoreSchemaTests : IDisposable
 
         var first = await store.FindApplicationByFolderAsync("42_engineer_example", CancellationToken.None);
         Assert.NotNull(first);
-        Assert.Equal(10, first.Id);
-        Assert.Equal("https://example.com", first.CompanyUrl);
-        Assert.Equal("https://example.com/jobs/42", first.JobUrl);
+        Assert.Equal(expected: 10, actual: first.Id);
+        Assert.Equal(expected: "https://example.com", actual: first.CompanyUrl);
+        Assert.Equal(expected: "https://example.com/jobs/42", actual: first.JobUrl);
         Assert.Null(first.SourceUrl);
         Assert.Null(first.RequisitionId);
-        Assert.Equal("interview", first.State);
-        Assert.Equal(7, first.RecruiterId);
+        Assert.Equal(expected: "interview", actual: first.State);
+        Assert.Equal(expected: 7, actual: first.RecruiterId);
 
         var second = await store.FindApplicationByFolderAsync("43_closed_example", CancellationToken.None);
         Assert.NotNull(second);
-        Assert.Equal(20, second.Id);
-        Assert.Equal("closed", second.State);
+        Assert.Equal(expected: 20, actual: second.Id);
+        Assert.Equal(expected: "closed", actual: second.State);
         Assert.Null(second.SourceUrl);
         Assert.Null(second.RequisitionId);
 
-        Assert.Equal(2, await CountAsync("applications"));
-        Assert.Equal(3, await CountAsync("application_events"));
-        Assert.Equal(3, await ReadUserVersionAsync());
+        Assert.Equal(expected: 2, actual: await CountAsync("applications"));
+        Assert.Equal(expected: 3, actual: await CountAsync("application_events"));
+        Assert.Equal(expected: 3, actual: await ReadUserVersionAsync());
     }
 
     private JobStore CreateStore()
     {
-        var options = new WebUiOptions { JobsDbPath = _databasePath };
+        var options = new WebUiOptions
+        {
+            JobsDbPath = _databasePath
+        };
         return new JobStore(options, NullLogger<JobStore>.Instance);
     }
 
@@ -291,20 +294,33 @@ public sealed class JobStoreSchemaTests : IDisposable
             return null;
         }
 
+        var id = reader.GetInt64(0);
+        var storedFolder = reader.GetString(1);
+        var nr = reader.IsDBNull(2) ? null : reader.GetString(2);
+        var title = reader.GetString(3);
+        var company = reader.GetString(4);
+        var companyUrl = reader.IsDBNull(5) ? null : reader.GetString(5);
+        var jobUrl = reader.IsDBNull(6) ? null : reader.GetString(6);
+        var sourceUrl = reader.IsDBNull(7) ? null : reader.GetString(7);
+        var requisitionId = reader.IsDBNull(8) ? null : reader.GetString(8);
+        var state = reader.GetString(9);
+        var stateNote = reader.IsDBNull(10) ? null : reader.GetString(10);
+        var createdAt = reader.GetString(11);
+        long? recruiterId = reader.IsDBNull(12) ? null : reader.GetInt64(12);
         return new StoredApplication(
-            Id: reader.GetInt64(0),
-            Folder: reader.GetString(1),
-            Nr: reader.IsDBNull(2) ? null : reader.GetString(2),
-            Title: reader.GetString(3),
-            Company: reader.GetString(4),
-            CompanyUrl: reader.IsDBNull(5) ? null : reader.GetString(5),
-            JobUrl: reader.IsDBNull(6) ? null : reader.GetString(6),
-            SourceUrl: reader.IsDBNull(7) ? null : reader.GetString(7),
-            RequisitionId: reader.IsDBNull(8) ? null : reader.GetString(8),
-            State: reader.GetString(9),
-            StateNote: reader.IsDBNull(10) ? null : reader.GetString(10),
-            CreatedAt: reader.GetString(11),
-            RecruiterId: reader.IsDBNull(12) ? null : reader.GetInt64(12));
+            Id: id,
+            Folder: storedFolder,
+            Nr: nr,
+            Title: title,
+            Company: company,
+            CompanyUrl: companyUrl,
+            JobUrl: jobUrl,
+            SourceUrl: sourceUrl,
+            RequisitionId: requisitionId,
+            State: state,
+            StateNote: stateNote,
+            CreatedAt: createdAt,
+            RecruiterId: recruiterId);
     }
 
     private async Task<long> ReadUserVersionAsync()

@@ -8,16 +8,26 @@ public sealed class LatexConverterTests
     public void EscapesEveryLatexSpecialCharacter()
     {
         Assert.Equal(
-            @"plain\textbackslash{}\{\}\#\$\%\&\_\^{}\~{}",
-            LatexConverter.ToLatexString(@"plain\{}#$%&_^~").ToString());
+            expected: @"plain\textbackslash{}\{\}\#\$\%\&\_\^{}\~{}",
+            actual: LatexConverter.ToLatexString(@"plain\{}#$%&_^~").ToString());
     }
 
     [Fact]
     public void ConvertsRegularAndNullableStrings()
     {
-        Assert.Equal(@"a\&b", LatexConverter.ToLatexString(new RegularString("a&b")).ToString());
-        Assert.Equal(@"a\_b", LatexConverter.ToLatexString(new NullableRegularString("a_b")).ToString());
-        Assert.Equal(string.Empty, LatexConverter.ToLatexString(NullableRegularString.Null).ToString());
+        var regular = new RegularString("a&b");
+        var escapedRegular = LatexConverter.ToLatexString(regular)
+            .ToString();
+        Assert.Equal(expected: @"a\&b", actual: escapedRegular);
+
+        var nullable = new NullableRegularString("a_b");
+        var escapedNullable = LatexConverter.ToLatexString(nullable)
+            .ToString();
+        Assert.Equal(expected: @"a\_b", actual: escapedNullable);
+
+        var escapedNull = LatexConverter.ToLatexString(NullableRegularString.Null)
+            .ToString();
+        Assert.Equal(expected: string.Empty, actual: escapedNull);
     }
 
     [Fact]
@@ -29,7 +39,7 @@ public sealed class LatexConverterTests
         var success = value.TryFormat(destination, out var charsWritten, default, null);
 
         Assert.True(success);
-        Assert.Equal(4, charsWritten);
+        Assert.Equal(expected: 4, actual: charsWritten);
         Assert.True(destination.SequenceEqual(@"a\&b"));
     }
 
@@ -38,8 +48,10 @@ public sealed class LatexConverterTests
     {
         const string source = @"plain\{}#$%&_^~";
 
-        Assert.Equal(source, new RegularString(source).ToString());
-        Assert.Equal(source, new NullableRegularString(source).ToString());
-        Assert.Equal(string.Empty, NullableRegularString.Null.ToString());
+        var regular = new RegularString(source);
+        var nullable = new NullableRegularString(source);
+        Assert.Equal(expected: source, actual: regular.ToString());
+        Assert.Equal(expected: source, actual: nullable.ToString());
+        Assert.Equal(expected: string.Empty, actual: NullableRegularString.Null.ToString());
     }
 }

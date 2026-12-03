@@ -68,7 +68,7 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
 
         var containsStrings = entries.Any(static entry => entry.ValueKind == JsonValueKind.String);
         var containsObjects = entries.Any(static entry => entry.ValueKind == JsonValueKind.Object);
-        if (ContainsMixedEntryTypes(containsStrings, containsObjects))
+        if (ContainsMixedEntryTypes(containsStrings: containsStrings, containsObjects: containsObjects))
         {
             errors.Add(
                 "'sectionOrder' must be entirely strings or entirely layout objects; mixed forms are not allowed.");
@@ -164,9 +164,9 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
                 return;
             }
 
-            var pageRange = new ConfiguredPageRange(block.FirstPage, block.LastPage);
+            var pageRange = new ConfiguredPageRange(FirstPage: block.FirstPage, LastPage: block.LastPage);
             var value = pageRange.ToString();
-            writer.WriteString("pages", value);
+            writer.WriteString(propertyName: "pages", value: value);
         }
     }
 
@@ -346,14 +346,14 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
                     out var range))
             {
                 blocks.Add(new(
-                    range.FirstPage,
-                    range.LastPage,
+                    firstPage: range.FirstPage,
+                    lastPage: range.LastPage,
                     blockSections.DrainToImmutable()));
             }
         }
 
         CvPageLayout? pageLayout = null;
-        if (CanCreatePageLayout(hasLayoutErrors, blocks.Count, entries.Count))
+        if (CanCreatePageLayout(hasLayoutErrors, blockCount: blocks.Count, entryCount: entries.Count))
         {
             pageLayout = new(blocks.DrainToImmutable());
         }
@@ -371,8 +371,12 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
         {
             return false;
         }
+        if (Enum.IsDefined(section))
+        {
+            return true;
+        }
 
-        return Enum.IsDefined(section);
+        return false;
     }
 
     private static bool TryParsePositivePage(JsonElement element, out int page)
@@ -386,8 +390,12 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
         {
             return false;
         }
+        if (page > 0)
+        {
+            return true;
+        }
 
-        return page > 0;
+        return false;
     }
 
     private static ConfiguredPageRange? ParsePageRange(
@@ -408,11 +416,17 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
 
         if (!hasPage)
         {
-            return ParsePageRangeValue(
+            var pageRange = ParsePageRangeValue(
                 pagesElement,
                 index,
                 errors,
                 ref hasLayoutErrors);
+            if (pageRange is { } validPageRange)
+            {
+                return validPageRange;
+            }
+
+            return null;
         }
 
         if (!TryParsePositivePage(pageElement, out var page))
@@ -423,7 +437,7 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
             return null;
         }
 
-        return new(page, page);
+        return new(FirstPage: page, LastPage: page);
     }
 
     private static ConfiguredPageRange? ParsePageRangeValue(
@@ -452,8 +466,12 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
         {
             return false;
         }
+        if (ConfiguredPageRange.TryParse(element.GetString(), out pageRange))
+        {
+            return true;
+        }
 
-        return ConfiguredPageRange.TryParse(element.GetString(), out pageRange);
+        return false;
     }
 
     private static bool TryGetSections(
@@ -464,8 +482,12 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
         {
             return false;
         }
+        if (sections.ValueKind == JsonValueKind.Array)
+        {
+            return true;
+        }
 
-        return sections.ValueKind == JsonValueKind.Array;
+        return false;
     }
 
     private static bool TryGetBlockRange(
@@ -502,8 +524,12 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
         {
             return false;
         }
+        if (blockCount == entryCount)
+        {
+            return true;
+        }
 
-        return blockCount == entryCount;
+        return false;
     }
 
     private readonly record struct ConfiguredPageRange(int FirstPage, int LastPage)
@@ -524,7 +550,7 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
                 return false;
             }
             if (!int.TryParse(
-                    value.AsSpan(0, separator),
+                    value.AsSpan(start: 0, length: separator),
                     NumberStyles.None,
                     CultureInfo.InvariantCulture,
                     out var firstPage))
@@ -548,7 +574,7 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
                 return false;
             }
 
-            pageRange = new(firstPage, lastPage);
+            pageRange = new(FirstPage: firstPage, LastPage: lastPage);
             return true;
 
             static bool HasValidSeparator(string value, int separator)
@@ -561,8 +587,12 @@ public sealed class SectionOrderCollection : IReadOnlyList<Section>
                 {
                     return false;
                 }
+                if (separator == value.LastIndexOf('-'))
+                {
+                    return true;
+                }
 
-                return separator == value.LastIndexOf('-');
+                return false;
             }
         }
 
