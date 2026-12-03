@@ -41,11 +41,13 @@ public sealed class DatabaseManager : IDisposable
     private readonly SemaphoreSlim _publishGate = new(initialCount: 1, maxCount: 1);
     private readonly WebUiOptions _options;
     private readonly ILogger<DatabaseManager> _logger;
+    private readonly bool _hasExplicitDatabasePath;
 
     public DatabaseManager(WebUiOptions options, ILogger<DatabaseManager> logger)
     {
         _options = options;
         _logger = logger;
+        _hasExplicitDatabasePath = !string.IsNullOrWhiteSpace(options.DatabasePath);
     }
 
     public void Dispose()
@@ -119,13 +121,19 @@ public sealed class DatabaseManager : IDisposable
         await _publishGate.WaitAsync(cancellationToken);
         try
         {
-            var projectFile = ResolveProjectFileForRebuild();
+            var workspaceConfig = TryLoadWorkspaceConfig();
+            if (workspaceConfig is not null)
+            {
+                _options.WorkspaceConfigFilePath = workspaceConfig.ConfigFilePath;
+            }
+
+            var projectFile = ResolveProjectFileForRebuild(workspaceConfig);
             var outputDir = _options.DatabaseBuildOutputDirOrDefault;
             var dllPath = await ExperienceProjectBuilder.BuildAsync(
                 projectFile: projectFile,
                 outputDirectory: outputDir,
                 cancellationToken: cancellationToken);
-            if (string.IsNullOrWhiteSpace(_options.DatabasePath))
+            if (!_hasExplicitDatabasePath)
             {
                 _options.DatabasePath = dllPath;
             }
@@ -164,9 +172,8 @@ public sealed class DatabaseManager : IDisposable
         return workspaceConfig?.ExperienceProjectPath;
     }
 
-    private string ResolveProjectFileForRebuild()
+    private string ResolveProjectFileForRebuild(WorkspaceConfig? workspaceConfig)
     {
-        var workspaceConfig = TryLoadWorkspaceConfig();
         var configuredProject = ResolveConfiguredProjectFile(workspaceConfig);
         if (configuredProject is not null)
         {
