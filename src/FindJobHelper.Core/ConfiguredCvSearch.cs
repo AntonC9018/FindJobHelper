@@ -42,4 +42,56 @@ public sealed record ConfiguredCvSearch(
 
         return result;
     }
+
+    public ExperienceSelectionTrace RunTrace(
+        ExperienceDatabase database,
+        CvMeasurementSnapshot measurements,
+        IProgressReporter progress)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(measurements);
+        ArgumentNullException.ThrowIfNull(progress);
+
+        var admissionPolicy = new PageLayoutSelectionAdmissionPolicy(
+            database,
+            measurements,
+            Sections,
+            SectionOrder,
+            PageCount,
+            PageLayout);
+        var result = Search.Run(database, admissionPolicy, progress);
+        string? layoutValidationError = null;
+        try
+        {
+            if (PageLayout is null)
+            {
+                admissionPolicy.RequireExactPageCount();
+            }
+            else
+            {
+                admissionPolicy.RequireCompletePageLayout();
+            }
+        }
+        catch (CvLayoutException ex)
+        {
+            layoutValidationError = ex.Message;
+        }
+
+        return result.Trace with
+        {
+            LayoutEvaluated = true,
+            LayoutValidationError = layoutValidationError,
+        };
+    }
+
+    public ExperienceSelectionTrace RunTraceWithoutLayout(
+        ExperienceDatabase database,
+        IProgressReporter progress)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(progress);
+
+        var result = Search.Run(database.Experiences, progress);
+        return result.Trace;
+    }
 }

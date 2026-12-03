@@ -335,9 +335,11 @@ public sealed class SearchResult
     internal SearchResult(
         IEnumerable<ExperienceKey> keys,
         IReadOnlyDictionary<ExperienceKey, ImmutableArray<Event>> results,
-        SelectionDiagnostics? diagnostics = null)
+        SelectionDiagnostics? diagnostics = null,
+        ExperienceSelectionTrace? trace = null)
     {
         Diagnostics = diagnostics ?? SelectionDiagnostics.Empty;
+        Trace = trace ?? ExperienceSelectionTrace.Empty;
         _results = new();
         foreach (var key in keys)
         {
@@ -356,6 +358,8 @@ public sealed class SearchResult
 
         return value;
     }
+
+    public ExperienceSelectionTrace Trace { get; }
 
     internal SelectionDiagnostics Diagnostics { get; }
 }
@@ -524,8 +528,10 @@ internal static class ExperienceSelectionEngine
         }
         var itemCount = materializedLists.Sum(static list => list.Items.Length);
         var progressTracker = new SelectionProgressTracker(itemCount, progress);
-        var groupedLists = materializedLists
+        var orderedLists = materializedLists
             .OrderByDescending(x => x.DateRange, DateRangeComparer.ByEnd)
+            .ToList();
+        var groupedLists = orderedLists
             .Select((list, listIndex) =>
             {
                 var group = FindGroup(list, groups);
@@ -574,12 +580,13 @@ internal static class ExperienceSelectionEngine
                 scoredList.ListIndex);
         }
 
+        MmrRanker? ranker = null;
         if (HasNoCandidates())
         {
             return CompleteOutput();
         }
 
-        var ranker = new MmrRanker(
+        ranker = new MmrRanker(
             mmr,
             candidates
                 .Concat(alwaysCandidates)
@@ -689,7 +696,15 @@ internal static class ExperienceSelectionEngine
         {
             progressTracker.ResolveRemaining(
                 capacityWasFilled: !context.HasRemainingBudget);
-            var output = context.Output();
+            var trace = BuildSelectionTrace(
+                orderedLists: orderedLists,
+                groupedLists: groupedLists,
+                groups: groups,
+                appliedRecencyBoosts: appliedRecencyBoosts,
+                ranker: ranker,
+                context: context,
+                admissionPolicy: admissionPolicy);
+            var output = context.Output(trace);
             progressTracker.CompleteAssembly();
             return output;
         }
@@ -1189,6 +1204,16 @@ internal static class ExperienceSelectionEngine
                 candidate.AppliedRecencyBoost);
         }
 
+        public MmrScoreBreakdown EvaluateBreakdown(
+            ScoredTags matches,
+            ScoreBoost appliedRecencyBoost)
+        {
+            return Breakdown(
+                matches,
+                appliedRecencyBoost,
+                selectionOrdinal: 0);
+        }
+
         private float Score(
             ScoredTags matches,
             ScoreBoost appliedRecencyBoost)
@@ -1409,6 +1434,10 @@ internal static class ExperienceSelectionEngine
             => RuntimeHelpers.GetHashCode(obj);
     }
 
+    private readonly record struct ItemRejectionRecord(
+        ExperienceItemTraceOutcome Outcome,
+        string? Detail);
+
     private readonly record struct PendingSelectedItem(
         ExperienceListItem Item,
         SelectionItemReason Reason);
@@ -1430,6 +1459,7 @@ internal static class ExperienceSelectionEngine
             ScoreBreakdowns = new();
         public readonly Dictionary<ExperienceListItem, SelectionItemReason> Reasons = new(ItemReferenceComparer.Instance);
         public readonly Dictionary<ExperienceListItem, ExperienceListItem> DependencyTargets = new(ItemReferenceComparer.Instance);
+        public readonly Dictionary<ExperienceListItem, ItemRejectionRecord> Rejections = new(ItemReferenceComparer.Instance);
 
         public SelectionContext(
             ImmutableArray<ExperienceSelectionGroup> groups,
@@ -1442,6 +1472,8 @@ internal static class ExperienceSelectionEngine
                 _remainingMaximumBudgets.Add(group.Key, group.Options.ItemBudget);
             }
         }
+
+        public int RemainingBudget(ExperienceKey key) => _remainingMaximumBudgets[key];
 
         public bool HasRemainingBudget => _remainingMaximumBudgets.Values.Any(x => x > 0);
 
@@ -1487,6 +1519,9 @@ internal static class ExperienceSelectionEngine
 
             if (HasExhaustedBudget(candidate, allowExceedingBudget))
             {
+                Rejections[candidate.Item] = new ItemRejectionRecord(
+                    Outcome: ExperienceItemTraceOutcome.SectionBudgetExhausted,
+                    Detail: null);
                 return false;
             }
 
@@ -1505,6 +1540,9 @@ internal static class ExperienceSelectionEngine
                     closure,
                     Added))
             {
+                Rejections[candidate.Item] = new ItemRejectionRecord(
+                    Outcome: ExperienceItemTraceOutcome.ExclusionSetConflict,
+                    Detail: "Conflicts with an already-selected item in an exclusion set.");
                 return false;
             }
 
@@ -1512,6 +1550,9 @@ internal static class ExperienceSelectionEngine
             var decision = _admissionPolicy.Evaluate(admission);
             if (!decision.IsAccepted)
             {
+                Rejections[candidate.Item] = new ItemRejectionRecord(
+                    Outcome: ExperienceItemTraceOutcome.AdmissionPolicyRejected,
+                    Detail: decision.Rejection!.Reason);
                 ThrowIfRequiredItemRejected(decision);
                 return false;
             }
@@ -1593,7 +1634,7 @@ internal static class ExperienceSelectionEngine
 
         }
 
-        public SearchResult Output()
+        public SearchResult Output(ExperienceSelectionTrace selectionTrace)
         {
             var results = new Dictionary<ExperienceKey, ImmutableArray<Event>>();
             var itemTraces = ImmutableArray.CreateBuilder<SelectionItemTrace>();
@@ -1669,7 +1710,8 @@ internal static class ExperienceSelectionEngine
                 results,
                 new(
                     itemTraces.DrainToImmutable(),
-                    budgetTraces.DrainToImmutable()));
+                    budgetTraces.DrainToImmutable()),
+                selectionTrace);
 
             ScoredTags MatchesOf(ExperienceListItem item)
             {
@@ -1979,6 +2021,332 @@ internal static class ExperienceSelectionEngine
                 combinedContribution,
                 hasDirectOrigin);
         }
+    }
+
+    private static ExperienceSelectionTrace BuildSelectionTrace(
+        List<ExperienceList> orderedLists,
+        List<ScoredList> groupedLists,
+        ImmutableArray<ExperienceSelectionGroup> groups,
+        Dictionary<ExperienceList, ScoreBoost> appliedRecencyBoosts,
+        MmrRanker? ranker,
+        SelectionContext context,
+        ISelectionAdmissionPolicy admissionPolicy)
+    {
+        var scoredListByList = groupedLists.ToDictionary(
+            keySelector: static scored => scored.List,
+            elementSelector: static scored => scored);
+
+        var budgets = ImmutableArray.CreateBuilder<SectionBudgetSummary>(groups.Length);
+        foreach (var group in groups)
+        {
+            var actualCount = 0;
+            if (context.Results.TryGetValue(group.Key, out var groupResults))
+            {
+                actualCount = groupResults.Values.Sum(static items => items.Count);
+            }
+
+            var remainingBudget = context.RemainingBudget(group.Key);
+            budgets.Add(new SectionBudgetSummary(
+                Section: group.Key.Value,
+                RequestedMinimum: group.Options.MinItemBudget,
+                RequestedMaximum: group.Options.ItemBudget,
+                ActualCount: actualCount,
+                RemainingMaximumBudget: remainingBudget,
+                ScoreLowerBound: group.Options.ScoreLowerBound));
+        }
+
+        var experienceTraces = ImmutableArray.CreateBuilder<ExperienceListTrace>(orderedLists.Count);
+        foreach (var list in orderedLists)
+        {
+            var hasGroup = scoredListByList.TryGetValue(list, out var scoredList);
+            var group = hasGroup ? scoredList!.Group : null;
+            var recencyBoost = appliedRecencyBoosts.GetValueOrDefault(list);
+            var itemTraces = BuildItemTraces(
+                list: list,
+                scoredList: scoredList,
+                appliedRecencyBoost: recencyBoost,
+                ranker: ranker,
+                context: context,
+                admissionPolicy: admissionPolicy);
+
+            var selectedCount = itemTraces.Count(static item => item.Outcome == ExperienceItemTraceOutcome.Selected);
+            var includedInResults = IsIncludedInResults(
+                group: group,
+                list: list,
+                context: context);
+            var includedAsEmptyHeading = includedInResults && selectedCount == 0;
+            var sectionName = group?.Key.Value;
+            var summary = ExperienceSelectionTrace.DescribeExperienceOutcome(
+                section: sectionName,
+                included: includedInResults,
+                includedAsEmptyHeading: includedAsEmptyHeading,
+                selectedItemCount: selectedCount,
+                totalItemCount: list.Items.Length,
+                items: itemTraces);
+
+            var dateRangeText = list.DateRange.ToString();
+            experienceTraces.Add(new ExperienceListTrace(
+                Title: list.Title.Value,
+                Place: list.Place.Name.Value,
+                Type: list.Type,
+                DateRange: dateRangeText,
+                Section: sectionName,
+                Included: includedInResults,
+                IncludedAsEmptyHeading: includedAsEmptyHeading,
+                SelectedItemCount: selectedCount,
+                TotalItemCount: list.Items.Length,
+                AppliedRecencyBoost: recencyBoost.Value,
+                Summary: summary,
+                Items: itemTraces));
+        }
+
+        var layoutEvaluated = !ReferenceEquals(
+            objA: admissionPolicy,
+            objB: UnlimitedSelectionAdmissionPolicy.Instance);
+        return new ExperienceSelectionTrace(
+            LayoutEvaluated: layoutEvaluated,
+            LayoutValidationError: null,
+            Budgets: budgets.DrainToImmutable(),
+            Experiences: experienceTraces.DrainToImmutable());
+    }
+
+    private static bool IsIncludedInResults(
+        ExperienceSelectionGroup? group,
+        ExperienceList list,
+        SelectionContext context)
+    {
+        if (group is null)
+        {
+            return false;
+        }
+
+        if (!context.Results.TryGetValue(group.Key, out var groupResults))
+        {
+            return false;
+        }
+
+        if (groupResults.ContainsKey(list))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static ImmutableArray<ExperienceItemTrace> BuildItemTraces(
+        ExperienceList list,
+        ScoredList? scoredList,
+        ScoreBoost appliedRecencyBoost,
+        MmrRanker? ranker,
+        SelectionContext context,
+        ISelectionAdmissionPolicy admissionPolicy)
+    {
+        var builder = ImmutableArray.CreateBuilder<ExperienceItemTrace>(list.Items.Length);
+        var group = scoredList?.Group;
+        float? scoreLowerBound = group is null ? null : group.Options.ScoreLowerBound;
+
+        for (var index = 0; index < list.Items.Length; index++)
+        {
+            var item = list.Items[index];
+            var itemText = item.Text.ToString() ?? string.Empty;
+            var matches = scoredList is null
+                ? EmptyScoredTags.Instance
+                : scoredList.Items[index].Matches;
+            var matchedTags = BuildTraceTagMatches(matches);
+            var allTags = ExperienceQueryEngine.ToItemTags(item.Tags);
+
+            if (context.Added.Contains(item))
+            {
+                var reason = context.Reasons.GetValueOrDefault(item, SelectionItemReason.Direct);
+                var selectionReason = reason.ToString();
+                string? dependencyOfText = null;
+                if (context.DependencyTargets.TryGetValue(key: item, value: out var dependencyOf))
+                {
+                    dependencyOfText = dependencyOf.Text.ToString();
+                }
+
+                MmrScoreBreakdown? selectedBreakdown = null;
+                if (context.ScoreBreakdowns.TryGetValue(item, out var breakdown))
+                {
+                    selectedBreakdown = breakdown;
+                }
+
+                builder.Add(new ExperienceItemTrace(
+                    ItemIndex: index,
+                    Text: itemText,
+                    Outcome: ExperienceItemTraceOutcome.Selected,
+                    SelectionReason: selectionReason,
+                    DependencyOfText: dependencyOfText,
+                    RejectionDetail: null,
+                    RawScore: matches.Sum,
+                    ScoreLowerBound: scoreLowerBound,
+                    ScoreBreakdown: selectedBreakdown,
+                    MatchedTags: matchedTags,
+                    AllTags: allTags,
+                    Required: item.Required));
+                continue;
+            }
+
+            var exclusion = DetermineExclusion(
+                item: item,
+                group: group,
+                matches: matches,
+                appliedRecencyBoost: appliedRecencyBoost,
+                ranker: ranker,
+                context: context,
+                admissionPolicy: admissionPolicy);
+
+            builder.Add(new ExperienceItemTrace(
+                ItemIndex: index,
+                Text: itemText,
+                Outcome: exclusion.Outcome,
+                SelectionReason: null,
+                DependencyOfText: null,
+                RejectionDetail: exclusion.Detail,
+                RawScore: matches.Sum,
+                ScoreLowerBound: scoreLowerBound,
+                ScoreBreakdown: exclusion.Breakdown,
+                MatchedTags: matchedTags,
+                AllTags: allTags,
+                Required: item.Required));
+        }
+
+        return builder.DrainToImmutable();
+    }
+
+    private readonly record struct ItemExclusionEvaluation(
+        ExperienceItemTraceOutcome Outcome,
+        string? Detail,
+        MmrScoreBreakdown? Breakdown);
+
+    private static ItemExclusionEvaluation DetermineExclusion(
+        ExperienceListItem item,
+        ExperienceSelectionGroup? group,
+        ScoredTags matches,
+        ScoreBoost appliedRecencyBoost,
+        MmrRanker? ranker,
+        SelectionContext context,
+        ISelectionAdmissionPolicy admissionPolicy)
+    {
+        if (group is null)
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.OutsideConfiguredSections,
+                Detail: null,
+                Breakdown: null);
+        }
+
+        if (matches.IsEmpty)
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.NoTagMatches,
+                Detail: null,
+                Breakdown: null);
+        }
+
+        if (matches.Sum < group.Options.ScoreLowerBound)
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.BelowScoreLowerBound,
+                Detail: null,
+                Breakdown: null);
+        }
+
+        if (group.Options.ItemBudget <= 0)
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.ZeroItemBudget,
+                Detail: null,
+                Breakdown: null);
+        }
+
+        MmrScoreBreakdown? breakdown = null;
+        if (ranker is not null)
+        {
+            breakdown = ranker.EvaluateBreakdown(matches, appliedRecencyBoost);
+        }
+
+        if (context.Rejections.TryGetValue(item, out var recorded))
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: recorded.Outcome,
+                Detail: recorded.Detail,
+                Breakdown: breakdown);
+        }
+
+        if (context.RemainingBudget(group.Key) <= 0)
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.SectionBudgetExhausted,
+                Detail: null,
+                Breakdown: breakdown);
+        }
+
+        if (IsStoppedByNonPositiveMmr(admissionPolicy, breakdown))
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.NonPositiveMmrScore,
+                Detail: null,
+                Breakdown: breakdown);
+        }
+
+        return new ItemExclusionEvaluation(
+            Outcome: ExperienceItemTraceOutcome.Outranked,
+            Detail: null,
+            Breakdown: breakdown);
+    }
+
+    private static bool IsStoppedByNonPositiveMmr(
+        ISelectionAdmissionPolicy admissionPolicy,
+        MmrScoreBreakdown? breakdown)
+    {
+        if (admissionPolicy.FillAvailableCapacity)
+        {
+            return false;
+        }
+
+        if (breakdown is null)
+        {
+            return false;
+        }
+
+        if (breakdown.NormalizedMmrScore <= 0)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static ImmutableArray<SelectionTraceTagMatch> BuildTraceTagMatches(ScoredTags matches)
+    {
+        if (matches.Matches.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+
+        return matches.Matches
+            .OrderByDescending(static match => match.RelevanceContribution)
+            .ThenBy(static match => match.TargetTag.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(static match =>
+            {
+                var isDirect = match.Projection.MaximumDirectCoefficient > 0;
+                var requiredTags = match.Projection.Origins
+                    .Select(static origin => origin.RequiredTagGroup.CanonicalTag.Name)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(static name => name, StringComparer.OrdinalIgnoreCase)
+                    .ToImmutableArray();
+                return new SelectionTraceTagMatch(
+                    Tag: match.TargetTag.Name,
+                    EvidenceScore: match.EvidenceScore,
+                    Coefficient: match.Projection.MaximumCoefficient,
+                    BaseContribution: match.BaseContribution,
+                    DirectMatchBonus: match.DirectMatchBonus,
+                    RelevanceContribution: match.RelevanceContribution,
+                    IsDirect: isDirect,
+                    RequiredTags: requiredTags);
+            })
+            .ToImmutableArray();
     }
 
     private static bool IsMeaningfulScore(float score)
