@@ -49,10 +49,13 @@ public sealed record ExperienceTracePipelineResult
 
 public static class ExperienceQueryPipeline
 {
-    public static ExperienceQueryResult Query(ExperienceQueryPipelineRequest request)
+    public static ExperienceQueryResult Query(
+        ExperienceQueryPipelineRequest request,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Query);
+        cancellationToken.ThrowIfCancellationRequested();
 
         using var loadedProvider = ExperienceDatabaseProviderLoader.Load(
             request.ExperienceDatabasePath);
@@ -60,7 +63,8 @@ public static class ExperienceQueryPipeline
         return ExperienceQueryEngine.Execute(
             database: providerResult.ExperienceDatabase,
             tagsDatabase: providerResult.TagsDatabase,
-            request: request.Query);
+            request: request.Query,
+            cancellationToken: cancellationToken);
     }
 
     public static async Task<ExperienceTracePipelineResult> TraceAsync(
@@ -69,6 +73,7 @@ public static class ExperienceQueryPipeline
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Config);
+        cancellationToken.ThrowIfCancellationRequested();
 
         using var loadedProvider = ExperienceDatabaseProviderLoader.Load(
             request.ExperienceDatabasePath);
@@ -80,7 +85,8 @@ public static class ExperienceQueryPipeline
         {
             rawTrace = configuredSearch.RunTraceWithoutLayout(
                 database: providerResult.ExperienceDatabase,
-                progress: NoOpProgressReporter.Instance);
+                progress: NoOpProgressReporter.Instance,
+                cancellationToken: cancellationToken);
         }
         else
         {
@@ -155,7 +161,8 @@ public static class ExperienceQueryPipeline
         var trace = configuredSearch.RunTrace(
             database: providerResult.ExperienceDatabase,
             measurements: measurementSnapshot,
-            progress: NoOpProgressReporter.Instance);
+            progress: NoOpProgressReporter.Instance,
+            cancellationToken: cancellationToken);
         return new ExperienceTracePipelineResult
         {
             Trace = trace,

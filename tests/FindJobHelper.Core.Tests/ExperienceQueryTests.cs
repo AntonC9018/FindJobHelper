@@ -192,6 +192,29 @@ public sealed class ExperienceQueryTests
 
         var qaMatch = Assert.Single(combinedTextAndTag.Matches);
         Assert.Equal(expected: "QA Engineer", actual: qaMatch.Title);
+
+        var separateBulletsMatch = ExperienceQueryEngine.Execute(
+            database: fixture.Database,
+            tagsDatabase: fixture.TagsDatabase,
+            request: new ExperienceQueryRequest
+            {
+                Tags = [".NET"],
+                IncludeRelatedTags = false,
+                Text = "telemetry",
+            });
+
+        var backendSeparate = Assert.Single(separateBulletsMatch.Matches);
+        Assert.Equal(expected: "Backend Engineer", actual: backendSeparate.Title);
+        Assert.Equal(expected: 2, actual: backendSeparate.Items.Length);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() =>
+            ExperienceQueryEngine.Execute(
+                database: fixture.Database,
+                tagsDatabase: fixture.TagsDatabase,
+                request: new ExperienceQueryRequest(),
+                cancellationToken: cts.Token));
     }
 
     [Fact]

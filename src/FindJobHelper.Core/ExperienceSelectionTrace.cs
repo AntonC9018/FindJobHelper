@@ -39,7 +39,8 @@ public sealed record ExperienceItemTrace(
     MmrScoreBreakdown? ScoreBreakdown,
     ImmutableArray<SelectionTraceTagMatch> MatchedTags,
     ImmutableArray<ExperienceItemTag> AllTags,
-    ItemRequirement Required);
+    ItemRequirement Required,
+    ImmutableArray<string> Urls = default);
 
 public sealed record ExperienceListTrace(
     string Title,
@@ -53,7 +54,9 @@ public sealed record ExperienceListTrace(
     int TotalItemCount,
     float AppliedRecencyBoost,
     string Summary,
-    ImmutableArray<ExperienceItemTrace> Items);
+    ImmutableArray<ExperienceItemTrace> Items,
+    string? Description = null,
+    ImmutableArray<string> Urls = default);
 
 public sealed record SectionBudgetSummary(
     string Section,
@@ -226,6 +229,25 @@ public sealed record ExperienceSelectionTrace(
             return true;
         }
 
+        if (experience.Description is not null)
+        {
+            if (experience.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        if (!experience.Urls.IsDefaultOrEmpty)
+        {
+            foreach (var url in experience.Urls)
+            {
+                if (url.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 
@@ -279,6 +301,17 @@ public sealed record ExperienceSelectionTrace(
         if (item.Text.Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        if (!item.Urls.IsDefaultOrEmpty)
+        {
+            foreach (var url in item.Urls)
+            {
+                if (url.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
         }
 
         foreach (var tagRef in item.AllTags)

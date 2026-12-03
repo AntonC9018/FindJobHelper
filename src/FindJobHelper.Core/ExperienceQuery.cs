@@ -96,11 +96,14 @@ public static class ExperienceQueryEngine
     public static ExperienceQueryResult Execute(
         ExperienceDatabase database,
         TagsDatabase tagsDatabase,
-        ExperienceQueryRequest request)
+        ExperienceQueryRequest request,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(tagsDatabase);
         ArgumentNullException.ThrowIfNull(request);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (request.Limit is <= 0)
         {
@@ -124,6 +127,8 @@ public static class ExperienceQueryEngine
         var matches = new List<CandidateExperienceMatch>();
         foreach (var experience in database.Experiences)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (request.Type is { } requestedType && experience.Type != requestedType)
             {
                 continue;
@@ -187,7 +192,8 @@ public static class ExperienceQueryEngine
             throw new UnknownQueryTagException(unknownTags.DrainToImmutable());
         }
 
-        var expanded = tagsDatabase.Weighted(namedWeights.ToArray());
+        var weightedInputs = namedWeights.ToArray();
+        var expanded = tagsDatabase.Weighted(weightedInputs);
         if (includeRelatedTags)
         {
             return expanded;
@@ -371,6 +377,8 @@ public static class ExperienceQueryEngine
 
         var matchedItems = ImmutableArray.CreateBuilder<ExperienceQueryItemMatch>();
         var coveredRequiredGroups = new HashSet<RequiredTagGroup>();
+        var experienceMatchesTagFilter = !hasTagFilter;
+        var experienceMatchesTextFilter = !hasTextFilter || headerMatchesText;
         float totalTagScore = 0;
         float directTagScore = 0;
 
@@ -380,16 +388,26 @@ public static class ExperienceQueryEngine
             var scoredTags = hasTagFilter
                 ? weightedTags.Match(item.Tags)
                 : ScoredTags.Empty;
-            var itemMatchesTags = !hasTagFilter || !scoredTags.IsEmpty;
+            var itemMatchesTags = hasTagFilter && !scoredTags.IsEmpty;
             var itemMatchesText = hasTextFilter
                 && ItemMatchesText(item: item, queryText: normalizedText!);
 
-            if (hasTagFilter && !itemMatchesTags)
+            if (itemMatchesTags)
             {
-                continue;
+                experienceMatchesTagFilter = true;
             }
 
-            if (hasTextFilter && !headerMatchesText && !itemMatchesText)
+            if (itemMatchesText)
+            {
+                experienceMatchesTextFilter = true;
+            }
+
+            if (!ShouldIncludeQueryItem(
+                    hasTagFilter: hasTagFilter,
+                    hasTextFilter: hasTextFilter,
+                    headerMatchesText: headerMatchesText,
+                    itemMatchesTags: itemMatchesTags,
+                    itemMatchesText: itemMatchesText))
             {
                 continue;
             }
@@ -425,21 +443,19 @@ public static class ExperienceQueryEngine
             directTagScore += itemDirectScore;
         }
 
+        if (!experienceMatchesTagFilter)
+        {
+            return null;
+        }
+
+        if (!experienceMatchesTextFilter)
+        {
+            return null;
+        }
+
         if (hasTagFilter)
         {
-            if (matchedItems.Count == 0)
-            {
-                return null;
-            }
-
             if (matchAllTags && coveredRequiredGroups.Count < weightedTags.RequiredTagGroups.Length)
-            {
-                return null;
-            }
-        }
-        else if (hasTextFilter)
-        {
-            if (!headerMatchesText && matchedItems.Count == 0)
             {
                 return null;
             }
@@ -480,6 +496,41 @@ public static class ExperienceQueryEngine
         return new CandidateExperienceMatch(
             Match: match,
             DateRange: experience.DateRange);
+    }
+
+    private static bool ShouldIncludeQueryItem(
+        bool hasTagFilter,
+        bool hasTextFilter,
+        bool headerMatchesText,
+        bool itemMatchesTags,
+        bool itemMatchesText)
+    {
+        if (!hasTagFilter)
+        {
+            if (!hasTextFilter)
+            {
+                return true;
+            }
+
+            if (headerMatchesText)
+            {
+                return true;
+            }
+
+            return itemMatchesText;
+        }
+
+        if (itemMatchesTags)
+        {
+            return true;
+        }
+
+        if (hasTextFilter)
+        {
+            return itemMatchesText;
+        }
+
+        return false;
     }
 
     private static ImmutableArray<ExperienceQueryTagMatch> BuildItemTagMatches(ScoredTags scoredTags)

@@ -46,11 +46,13 @@ public sealed record ConfiguredCvSearch(
     public ExperienceSelectionTrace RunTrace(
         ExperienceDatabase database,
         CvMeasurementSnapshot measurements,
-        IProgressReporter progress)
+        IProgressReporter progress,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(measurements);
         ArgumentNullException.ThrowIfNull(progress);
+        cancellationToken.ThrowIfCancellationRequested();
 
         PageLayoutSelectionAdmissionPolicy admissionPolicy;
         try
@@ -68,13 +70,15 @@ public sealed record ConfiguredCvSearch(
             return Search.RunAbortedLayoutTrace(
                 database: database,
                 layoutError: ex.Message,
-                progress: progress);
+                progress: progress,
+                cancellationToken: cancellationToken);
         }
 
         var execution = Search.RunForTrace(
             database: database,
             admissionPolicy: admissionPolicy,
-            progress: progress);
+            progress: progress,
+            cancellationToken: cancellationToken);
         var layoutValidationError = execution.LayoutError;
         if (layoutValidationError is null)
         {
@@ -104,12 +108,18 @@ public sealed record ConfiguredCvSearch(
 
     public ExperienceSelectionTrace RunTraceWithoutLayout(
         ExperienceDatabase database,
-        IProgressReporter progress)
+        IProgressReporter progress,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(progress);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var result = Search.Run(database.Experiences, progress);
-        return result.Trace;
+        var execution = Search.RunForTrace(
+            database: database,
+            admissionPolicy: UnlimitedSelectionAdmissionPolicy.Instance,
+            progress: progress,
+            cancellationToken: cancellationToken);
+        return execution.Trace;
     }
 }

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using CommandDotNet;
 using CommandDotNet.TypeDescriptors;
 using FindJobHelper.Core;
@@ -139,7 +140,8 @@ internal static class ExperienceQueryFormatter
 
             if (!string.IsNullOrWhiteSpace(match.Description))
             {
-                sb.AppendLine($"  Description: {match.Description}");
+                var safeDescription = SanitizeTerminalText(match.Description);
+                sb.AppendLine($"  Description: {safeDescription}");
             }
 
             foreach (var item in match.Items)
@@ -156,7 +158,8 @@ internal static class ExperienceQueryFormatter
         var filters = new List<string>();
         if (!result.QueriedTags.IsEmpty)
         {
-            var tagList = string.Join(separator: ", ", values: result.QueriedTags);
+            var sanitizedTags = result.QueriedTags.Select(static tag => SanitizeTerminalText(tag));
+            var tagList = string.Join(separator: ", ", values: sanitizedTags);
             var relatedMode = result.IncludeRelatedTags ? "related=on" : "related=off";
             var matchMode = result.MatchAllTags ? "match=all" : "match=any";
             filters.Add($"tags=[{tagList}] ({relatedMode}, {matchMode})");
@@ -164,7 +167,8 @@ internal static class ExperienceQueryFormatter
 
         if (result.Text is not null)
         {
-            filters.Add($"text=\"{result.Text}\"");
+            var safeText = SanitizeTerminalText(result.Text);
+            filters.Add($"text=\"{safeText}\"");
         }
 
         if (result.Type is { } type)
@@ -192,7 +196,8 @@ internal static class ExperienceQueryFormatter
     {
         var kind = projection.IsDirect ? "direct" : "related";
         var coeff = FormatScore(projection.Coefficient);
-        return $"{projection.Tag} ({kind}, {coeff})";
+        var safeTag = SanitizeTerminalText(projection.Tag);
+        return $"{safeTag} ({kind}, {coeff})";
     }
 
     private static void AppendQueryItem(
@@ -226,7 +231,7 @@ internal static class ExperienceQueryFormatter
         }
 
         var allTags = item.AllTags
-            .Select(static tagRef => $"{tagRef.Tag}:{tagRef.Score.ToString(CultureInfo.InvariantCulture)}")
+            .Select(static tagRef => $"{SanitizeTerminalText(tagRef.Tag)}:{tagRef.Score.ToString(CultureInfo.InvariantCulture)}")
             .ToArray();
         if (allTags.Length > 0)
         {
@@ -241,19 +246,22 @@ internal static class ExperienceQueryFormatter
             suffix = $" ({joinedParts})";
         }
 
-        sb.AppendLine($"  - [#{item.ItemIndex}] {item.Text}{suffix}");
+        var safeItemText = SanitizeTerminalText(item.Text);
+        sb.AppendLine($"  - [#{item.ItemIndex}] {safeItemText}{suffix}");
     }
 
     private static string FormatQueryTagMatch(ExperienceQueryTagMatch match)
     {
         var contrib = FormatScore(match.Contribution);
+        var safeTag = SanitizeTerminalText(match.Tag);
         if (match.IsDirect)
         {
-            return $"{match.Tag}={contrib}";
+            return $"{safeTag}={contrib}";
         }
 
-        var origins = string.Join(separator: "/", values: match.FromQueryTags);
-        return $"{match.Tag}={contrib} via {origins}";
+        var sanitizedOrigins = match.FromQueryTags.Select(static origin => SanitizeTerminalText(origin));
+        var origins = string.Join(separator: "/", values: sanitizedOrigins);
+        return $"{safeTag}={contrib} via {origins}";
     }
 
     private static string FormatTraceText(ExperienceSelectionTrace trace)
@@ -265,7 +273,8 @@ internal static class ExperienceQueryFormatter
         sb.AppendLine($"Selection trace — layout: {layoutLabel}");
         if (!string.IsNullOrWhiteSpace(trace.LayoutValidationError))
         {
-            sb.AppendLine($"Layout validation notice: {trace.LayoutValidationError}");
+            var safeValidationError = SanitizeTerminalText(trace.LayoutValidationError);
+            sb.AppendLine($"Layout validation notice: {safeValidationError}");
         }
 
         if (!trace.Budgets.IsEmpty)
@@ -277,8 +286,9 @@ internal static class ExperienceQueryFormatter
                     ? "unbounded"
                     : budget.RequestedMaximum.ToString(CultureInfo.InvariantCulture);
                 var lowerBound = FormatScore(budget.ScoreLowerBound);
+                var safeSection = SanitizeTerminalText(budget.Section);
                 sb.AppendLine(
-                    $"  - {budget.Section}: selected={budget.ActualCount}, min={budget.RequestedMinimum}, max={maxLabel}, scoreLowerBound={lowerBound}");
+                    $"  - {safeSection}: selected={budget.ActualCount}, min={budget.RequestedMinimum}, max={maxLabel}, scoreLowerBound={lowerBound}");
             }
         }
 
@@ -297,7 +307,8 @@ internal static class ExperienceQueryFormatter
                 type: experience.Type,
                 dateRange: experience.DateRange);
             sb.AppendLine(header);
-            sb.AppendLine($"  Status: {experience.Summary}");
+            var safeSummary = SanitizeTerminalText(experience.Summary);
+            sb.AppendLine($"  Status: {safeSummary}");
             if (experience.AppliedRecencyBoost > 0)
             {
                 var recencyText = FormatScore(experience.AppliedRecencyBoost);
@@ -315,9 +326,10 @@ internal static class ExperienceQueryFormatter
 
     private static void AppendTraceItem(StringBuilder sb, ExperienceItemTrace item)
     {
-        var outcomeLabel = FormatOutcome(item);
-        var metrics = FormatTraceMetrics(item);
-        sb.AppendLine($"  - [#{item.ItemIndex}] [{outcomeLabel}] {item.Text}");
+        var outcomeLabel = SanitizeTerminalText(FormatOutcome(item));
+        var metrics = SanitizeTerminalText(FormatTraceMetrics(item));
+        var safeItemText = SanitizeTerminalText(item.Text);
+        sb.AppendLine($"  - [#{item.ItemIndex}] [{outcomeLabel}] {safeItemText}");
         if (metrics.Length > 0)
         {
             sb.AppendLine($"      {metrics}");
@@ -334,7 +346,7 @@ internal static class ExperienceQueryFormatter
         else if (!item.AllTags.IsEmpty)
         {
             var itemTags = item.AllTags
-                .Select(static tagRef => $"{tagRef.Tag}:{tagRef.Score.ToString(CultureInfo.InvariantCulture)}")
+                .Select(static tagRef => $"{SanitizeTerminalText(tagRef.Tag)}:{tagRef.Score.ToString(CultureInfo.InvariantCulture)}")
                 .ToArray();
             var itemTagsJoined = string.Join(separator: ", ", values: itemTags);
             sb.AppendLine($"      item tags (0 matched): {itemTagsJoined}");
@@ -395,13 +407,15 @@ internal static class ExperienceQueryFormatter
     private static string FormatTraceTagMatch(SelectionTraceTagMatch match)
     {
         var rel = FormatScore(match.RelevanceContribution);
+        var safeTag = SanitizeTerminalText(match.Tag);
         if (match.IsDirect)
         {
-            return $"{match.Tag}={rel} (direct)";
+            return $"{safeTag}={rel} (direct)";
         }
 
-        var origins = string.Join(separator: "/", values: match.RequiredTags);
-        return $"{match.Tag}={rel} (related via {origins})";
+        var sanitizedOrigins = match.RequiredTags.Select(static origin => SanitizeTerminalText(origin));
+        var origins = string.Join(separator: "/", values: sanitizedOrigins);
+        return $"{safeTag}={rel} (related via {origins})";
     }
 
     private static string FormatExperienceHeader(
@@ -410,12 +424,42 @@ internal static class ExperienceQueryFormatter
         ExperienceType type,
         string dateRange)
     {
+        var safeTitle = SanitizeTerminalText(title);
+        var safeDateRange = SanitizeTerminalText(dateRange);
         if (string.IsNullOrWhiteSpace(place))
         {
-            return $"{title} [{type}] ({dateRange})";
+            return $"{safeTitle} [{type}] ({safeDateRange})";
         }
 
-        return $"{title} — {place} [{type}] ({dateRange})";
+        var safePlace = SanitizeTerminalText(place);
+        return $"{safeTitle} — {safePlace} [{type}] ({safeDateRange})";
+    }
+
+    private static readonly Regex AnsiEscapeRegex = new(
+        pattern: @"\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])",
+        options: RegexOptions.Compiled);
+
+    private static string SanitizeTerminalText(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return value;
+        }
+
+        var withoutEscapes = AnsiEscapeRegex.Replace(input: value, replacement: string.Empty);
+        var sb = new StringBuilder(withoutEscapes.Length);
+        foreach (var ch in withoutEscapes)
+        {
+            if (char.IsControl(ch))
+            {
+                sb.Append(' ');
+                continue;
+            }
+
+            sb.Append(ch);
+        }
+
+        return sb.ToString();
     }
 
     private static string FormatScore(float value)

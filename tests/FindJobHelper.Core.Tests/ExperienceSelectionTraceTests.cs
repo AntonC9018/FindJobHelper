@@ -319,6 +319,84 @@ public sealed class ExperienceSelectionTraceTests
     }
 
     [Fact]
+    public void TraceFilter_MatchesExperienceDescriptionExperienceUrlsAndItemUrls()
+    {
+        var tagsBuilder = new TagsDatabaseBuilder();
+        tagsBuilder.Tag(".NET");
+        var tagsDatabase = tagsBuilder.Build().Database!;
+        var dotnetTag = new Tag(".NET");
+
+        var dbBuilder = new ExperienceDatabaseBuilder();
+        var acme = dbBuilder.Place("Acme Corp");
+        dbBuilder.Job(job =>
+        {
+            job.Title("Systems Engineer");
+            job.Place(acme);
+            job.Description($"Owned observability telemetry pipelines.");
+            job.Url("https://example.test/acme-team");
+            var start = new OptionalDateParts(Year: 2024, Month: 1);
+            job.DateRange(DateRange.Ongoing(start));
+            job.Item(item =>
+            {
+                item.Text($"Built a .NET collector.");
+                item.Url("https://example.test/collector-pr");
+                item.Tag(dotnetTag, 10);
+            });
+        });
+
+        var database = dbBuilder.Build();
+        var searchBuilder = new SearchBuilder();
+        var dotnetWeights = new[] { new NamedTagWeight(Tag: ".NET", Weight: 1.0f) };
+        searchBuilder.Tags(tagsDatabase.Weighted(dotnetWeights));
+        searchBuilder.Configure(
+            WorkKey,
+            static list => list.Type == ExperienceType.Job,
+            static options =>
+            {
+                options.ItemBudget = 1;
+            });
+
+        var bindings = new CvExperienceSectionBindings(
+            educationKey: new ExperienceKey("Education"),
+            workKey: WorkKey,
+            personalProjectsKey: ProjectsKey);
+        var configuredSearch = new ConfiguredCvSearch(
+            Search: searchBuilder.Build(),
+            Sections: bindings,
+            Skills: [],
+            Technologies: [],
+            SectionOrder: [Section.WorkExperience],
+            PageCount: CvPageCount.OnePage,
+            PageLayout: null);
+        var trace = configuredSearch.RunTraceWithoutLayout(database, NoOpProgressReporter.Instance);
+
+        var byDescription = trace.Filter(
+            filter: new ExperienceSelectionTraceFilter
+            {
+                Text = "observability telemetry",
+            },
+            tagsDatabase: tagsDatabase);
+        Assert.Single(byDescription.Experiences);
+
+        var byExperienceUrl = trace.Filter(
+            filter: new ExperienceSelectionTraceFilter
+            {
+                Text = "acme-team",
+            },
+            tagsDatabase: tagsDatabase);
+        Assert.Single(byExperienceUrl.Experiences);
+
+        var byItemUrl = trace.Filter(
+            filter: new ExperienceSelectionTraceFilter
+            {
+                Text = "collector-pr",
+            },
+            tagsDatabase: tagsDatabase);
+        var matchedExperience = Assert.Single(byItemUrl.Experiences);
+        Assert.Single(matchedExperience.Items);
+    }
+
+    [Fact]
     public void RunTrace_WithMeasurements_CapturesLayoutValidationErrorWithoutLosingTrace()
     {
         var tagsBuilder = new TagsDatabaseBuilder();
@@ -554,6 +632,17 @@ public sealed class ExperienceSelectionTraceTests
         Assert.NotNull(fixedOverflowTrace.LayoutValidationError);
         var fixedOverflowJob = Assert.Single(fixedOverflowTrace.Experiences);
         Assert.Equal(expected: 0, actual: fixedOverflowJob.SelectedItemCount);
+        Assert.All(
+            fixedOverflowJob.Items,
+            item =>
+            {
+                Assert.Equal(
+                    expected: ExperienceItemTraceOutcome.AdmissionPolicyRejected,
+                    actual: item.Outcome);
+                Assert.Equal(
+                    expected: fixedOverflowTrace.LayoutValidationError,
+                    actual: item.RejectionDetail);
+            });
 
         var normalHeader = new LatexHeight(100);
         var normalFooter = new LatexHeight(20);

@@ -113,6 +113,45 @@ public sealed class ExperienceQueryCliTests
     }
 
     [Fact]
+    public async Task Query_TextOutput_StripsTerminalEscapeSequences()
+    {
+        var result = await RunCliAsync(
+            "query",
+            "--text",
+            "\u001b[31mdefinitely-not-found\u001b[0m");
+
+        Assert.Equal(expected: 0, actual: result.ExitCode);
+        Assert.DoesNotContain(
+            expectedSubstring: "\u001b",
+            actualString: result.StandardOutput,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            expectedSubstring: "definitely-not-found",
+            actualString: result.StandardOutput,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Trace_InvalidLatexBinDirectory_ReturnsValidationErrorExitCode()
+    {
+        var tempRoot = Path.GetTempPath();
+        var missingDirName = $"missing-latex-{Guid.NewGuid():N}";
+        var missingDir = Path.Combine(tempRoot, missingDirName);
+        var result = await RunCliAsync(
+            "trace",
+            "--config",
+            FixturePath,
+            "--latex-bin-directory",
+            missingDir);
+
+        Assert.Equal(expected: 2, actual: result.ExitCode);
+        Assert.Contains(
+            expectedSubstring: "Configuration error:",
+            actualString: result.StandardError,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Trace_SkipLayout_OutputsTextAndFilteredJsonTrace()
     {
         var textResult = await RunCliAsync(

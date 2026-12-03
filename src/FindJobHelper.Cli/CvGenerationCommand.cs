@@ -116,7 +116,7 @@ public sealed class CvGenerationCommand
                 ExperienceDatabasePath = database.DllPath,
                 Query = queryRequest,
             };
-            var result = ExperienceQueryPipeline.Query(pipelineRequest);
+            var result = ExperienceQueryPipeline.Query(pipelineRequest, cancellationToken);
             var format = arguments.Format ?? QueryOutputFormat.Text;
             var rendered = ExperienceQueryFormatter.FormatQuery(result, format);
             Console.WriteLine(rendered);
@@ -236,6 +236,16 @@ public sealed class CvGenerationCommand
         catch (CvLayoutException ex)
         {
             Console.Error.WriteLine($"CV layout validation failed: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (FileNotFoundException ex)
+        {
+            Console.Error.WriteLine($"Configuration error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"Configuration error: {ex.Message}");
             return ExitCodes.ValidationError;
         }
     }

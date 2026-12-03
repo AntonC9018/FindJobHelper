@@ -145,8 +145,7 @@ dotnet find-job-helper query \
 
 Useful `query` flags: `--tag` (repeatable), `--include-related-tags true|false`
 (default `true`), `--text`, `--type` (`job`, `project`, `bachelorsDegree`,
-`mastersDegree`, `phd`, `award`, `course`, `volunteering`, `club`),
-`--match-all-tags`, `--limit`, and `--format text|json`.
+`mastersDegree`), `--match-all-tags`, `--limit`, and `--format text|json`.
 
 Use `trace` to explain why an experience or bullet was included or excluded for
 a given CV `config.json`. It reports per-section budgets, matched tags, MMR

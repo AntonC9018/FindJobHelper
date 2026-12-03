@@ -330,7 +330,8 @@ public sealed class ExperienceSearch
     internal ExperienceSelectionTraceExecution RunForTrace(
         ExperienceDatabase database,
         ISelectionAdmissionPolicy admissionPolicy,
-        IProgressReporter progress)
+        IProgressReporter progress,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(admissionPolicy);
@@ -343,13 +344,15 @@ public sealed class ExperienceSearch
             admissionPolicy: admissionPolicy,
             currentDate: DateOnly.FromDateTime(DateTime.Today),
             progress: progress,
-            initialLayoutError: null);
+            initialLayoutError: null,
+            cancellationToken: cancellationToken);
     }
 
     internal ExperienceSelectionTrace RunAbortedLayoutTrace(
         ExperienceDatabase database,
         string layoutError,
-        IProgressReporter progress)
+        IProgressReporter progress,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(layoutError);
@@ -362,7 +365,8 @@ public sealed class ExperienceSearch
             admissionPolicy: UnlimitedSelectionAdmissionPolicy.Instance,
             currentDate: DateOnly.FromDateTime(DateTime.Today),
             progress: progress,
-            initialLayoutError: layoutError);
+            initialLayoutError: layoutError,
+            cancellationToken: cancellationToken);
         return execution.Trace with
         {
             LayoutEvaluated = true,
@@ -569,7 +573,8 @@ internal static class ExperienceSelectionEngine
             currentDate: currentDate,
             progress: progress,
             captureLayoutException: false,
-            initialLayoutError: null).Result;
+            initialLayoutError: null,
+            cancellationToken: CancellationToken.None).Result;
     }
 
     public static ExperienceSelectionTraceExecution SelectForTrace(
@@ -580,7 +585,8 @@ internal static class ExperienceSelectionEngine
         ISelectionAdmissionPolicy admissionPolicy,
         DateOnly currentDate,
         IProgressReporter progress,
-        string? initialLayoutError)
+        string? initialLayoutError,
+        CancellationToken cancellationToken = default)
     {
         var execution = SelectCore(
             lists: lists,
@@ -591,7 +597,8 @@ internal static class ExperienceSelectionEngine
             currentDate: currentDate,
             progress: progress,
             captureLayoutException: true,
-            initialLayoutError: initialLayoutError);
+            initialLayoutError: initialLayoutError,
+            cancellationToken: cancellationToken);
         return new ExperienceSelectionTraceExecution(
             Trace: execution.Result.Trace,
             LayoutError: execution.LayoutError);
@@ -610,19 +617,22 @@ internal static class ExperienceSelectionEngine
         DateOnly currentDate,
         IProgressReporter progress,
         bool captureLayoutException,
-        string? initialLayoutError)
+        string? initialLayoutError,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lists);
         ArgumentNullException.ThrowIfNull(tags);
         ArgumentNullException.ThrowIfNull(mmr);
         ArgumentNullException.ThrowIfNull(admissionPolicy);
         ArgumentNullException.ThrowIfNull(progress);
+        cancellationToken.ThrowIfCancellationRequested();
 
         mmr.Validate();
 
         var materializedLists = lists.ToList();
         foreach (var list in materializedLists)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             list.ValidateItemConfiguration();
         }
         var itemCount = materializedLists.Sum(static list => list.Items.Length);
@@ -633,6 +643,7 @@ internal static class ExperienceSelectionEngine
         var groupedLists = orderedLists
             .Select((list, listIndex) =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var group = FindGroup(list, groups);
                 return CreateScoredList(
                     list,
@@ -759,6 +770,7 @@ internal static class ExperienceSelectionEngine
 
             while (context.HasRemainingBudget)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var next = ranker.BestCandidate(candidates, added: context.Added, rejected: rejected);
                 if (next is null)
                 {
@@ -824,7 +836,8 @@ internal static class ExperienceSelectionEngine
                 appliedRecencyBoosts: appliedRecencyBoosts,
                 ranker: ranker,
                 context: context,
-                admissionPolicy: admissionPolicy);
+                admissionPolicy: admissionPolicy,
+                initialLayoutError: initialLayoutError);
             var output = context.Output(trace);
             progressTracker.CompleteAssembly();
             return output;
@@ -834,6 +847,7 @@ internal static class ExperienceSelectionEngine
         {
             while (context.HasUnmetMinimum)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var next = ranker!.BestCandidate(
                     candidates.Where(context.IsBelowMinimum),
                     added: context.Added,
@@ -855,10 +869,22 @@ internal static class ExperienceSelectionEngine
             SelectionItemReason reason = SelectionItemReason.Direct,
             bool allowExceedingBudget = false)
         {
+            MmrScoreBreakdown? decisionBreakdown = null;
+            if (ranker is not null)
+            {
+                if (!candidate.Matches.IsEmpty)
+                {
+                    decisionBreakdown = ranker.EvaluateBreakdown(
+                        candidate.Matches,
+                        candidate.AppliedRecencyBoost);
+                }
+            }
+
             var accepted = context.TryAdd(
                 candidate,
                 reason,
                 allowExceedingBudget,
+                decisionBreakdown,
                 (added, addedReason) =>
                 {
                     if (context.Scores.TryGetValue(added, out var matches))
@@ -1557,7 +1583,8 @@ internal static class ExperienceSelectionEngine
 
     private readonly record struct ItemRejectionRecord(
         ExperienceItemTraceOutcome Outcome,
-        string? Detail);
+        string? Detail,
+        MmrScoreBreakdown? Breakdown);
 
     private readonly record struct PendingSelectedItem(
         ExperienceListItem Item,
@@ -1630,6 +1657,7 @@ internal static class ExperienceSelectionEngine
             MmrCandidate candidate,
             SelectionItemReason reason = SelectionItemReason.Direct,
             bool allowExceedingBudget = false,
+            MmrScoreBreakdown? decisionBreakdown = null,
             Action<ExperienceListItem, SelectionItemReason>? onAdded = null)
         {
             if (Added.Contains(candidate.Item))
@@ -1648,7 +1676,8 @@ internal static class ExperienceSelectionEngine
 
                 Rejections[candidate.Item] = new ItemRejectionRecord(
                     Outcome: outcome,
-                    Detail: null);
+                    Detail: null,
+                    Breakdown: decisionBreakdown);
                 return false;
             }
 
@@ -1669,7 +1698,8 @@ internal static class ExperienceSelectionEngine
             {
                 Rejections[candidate.Item] = new ItemRejectionRecord(
                     Outcome: ExperienceItemTraceOutcome.ExclusionSetConflict,
-                    Detail: "Conflicts with an exclusion set (either an already-selected item or another item in the required dependency closure).");
+                    Detail: "Conflicts with an exclusion set (either an already-selected item or another item in the required dependency closure).",
+                    Breakdown: decisionBreakdown);
                 return false;
             }
 
@@ -1679,7 +1709,8 @@ internal static class ExperienceSelectionEngine
             {
                 Rejections[candidate.Item] = new ItemRejectionRecord(
                     Outcome: ExperienceItemTraceOutcome.AdmissionPolicyRejected,
-                    Detail: decision.Rejection!.Reason);
+                    Detail: decision.Rejection!.Reason,
+                    Breakdown: decisionBreakdown);
                 ThrowIfRequiredItemRejected(decision);
                 return false;
             }
@@ -2157,7 +2188,8 @@ internal static class ExperienceSelectionEngine
         Dictionary<ExperienceList, ScoreBoost> appliedRecencyBoosts,
         MmrRanker? ranker,
         SelectionContext context,
-        ISelectionAdmissionPolicy admissionPolicy)
+        ISelectionAdmissionPolicy admissionPolicy,
+        string? initialLayoutError)
     {
         var scoredListByList = groupedLists.ToDictionary(
             keySelector: static scored => scored.List,
@@ -2194,7 +2226,8 @@ internal static class ExperienceSelectionEngine
                 appliedRecencyBoost: recencyBoost,
                 ranker: ranker,
                 context: context,
-                admissionPolicy: admissionPolicy);
+                admissionPolicy: admissionPolicy,
+                initialLayoutError: initialLayoutError);
 
             var selectedCount = itemTraces.Count(static item => item.Outcome == ExperienceItemTraceOutcome.Selected);
             var includedInResults = IsIncludedInResults(
@@ -2212,6 +2245,10 @@ internal static class ExperienceSelectionEngine
                 items: itemTraces);
 
             var dateRangeText = list.DateRange.ToString();
+            var descriptionText = list.Description?.ToString();
+            var listUrls = list.Urls
+                .Select(static url => url.Value)
+                .ToImmutableArray();
             experienceTraces.Add(new ExperienceListTrace(
                 Title: list.Title.Value,
                 Place: list.Place.Name.Value,
@@ -2224,7 +2261,9 @@ internal static class ExperienceSelectionEngine
                 TotalItemCount: list.Items.Length,
                 AppliedRecencyBoost: recencyBoost.Value,
                 Summary: summary,
-                Items: itemTraces));
+                Items: itemTraces,
+                Description: descriptionText,
+                Urls: listUrls));
         }
 
         var layoutEvaluated = !ReferenceEquals(
@@ -2266,7 +2305,8 @@ internal static class ExperienceSelectionEngine
         ScoreBoost appliedRecencyBoost,
         MmrRanker? ranker,
         SelectionContext context,
-        ISelectionAdmissionPolicy admissionPolicy)
+        ISelectionAdmissionPolicy admissionPolicy,
+        string? initialLayoutError)
     {
         var builder = ImmutableArray.CreateBuilder<ExperienceItemTrace>(list.Items.Length);
         var group = scoredList?.Group;
@@ -2281,6 +2321,9 @@ internal static class ExperienceSelectionEngine
                 : scoredList.Items[index].Matches;
             var matchedTags = BuildTraceTagMatches(matches);
             var allTags = ExperienceQueryEngine.ToItemTags(item.Tags);
+            var itemUrls = item.Urls
+                .Select(static url => url.Value)
+                .ToImmutableArray();
 
             if (context.Added.Contains(item))
             {
@@ -2310,7 +2353,8 @@ internal static class ExperienceSelectionEngine
                     ScoreBreakdown: selectedBreakdown,
                     MatchedTags: matchedTags,
                     AllTags: allTags,
-                    Required: item.Required));
+                    Required: item.Required,
+                    Urls: itemUrls));
                 continue;
             }
 
@@ -2321,7 +2365,8 @@ internal static class ExperienceSelectionEngine
                 appliedRecencyBoost: appliedRecencyBoost,
                 ranker: ranker,
                 context: context,
-                admissionPolicy: admissionPolicy);
+                admissionPolicy: admissionPolicy,
+                initialLayoutError: initialLayoutError);
 
             builder.Add(new ExperienceItemTrace(
                 ItemIndex: index,
@@ -2335,7 +2380,8 @@ internal static class ExperienceSelectionEngine
                 ScoreBreakdown: exclusion.Breakdown,
                 MatchedTags: matchedTags,
                 AllTags: allTags,
-                Required: item.Required));
+                Required: item.Required,
+                Urls: itemUrls));
         }
 
         return builder.DrainToImmutable();
@@ -2353,7 +2399,8 @@ internal static class ExperienceSelectionEngine
         ScoreBoost appliedRecencyBoost,
         MmrRanker? ranker,
         SelectionContext context,
-        ISelectionAdmissionPolicy admissionPolicy)
+        ISelectionAdmissionPolicy admissionPolicy,
+        string? initialLayoutError)
     {
         if (group is null)
         {
@@ -2363,21 +2410,12 @@ internal static class ExperienceSelectionEngine
                 Breakdown: null);
         }
 
-        MmrScoreBreakdown? breakdown = null;
-        if (ranker is not null)
-        {
-            if (!matches.IsEmpty)
-            {
-                breakdown = ranker.EvaluateBreakdown(matches, appliedRecencyBoost);
-            }
-        }
-
         if (context.Rejections.TryGetValue(item, out var recorded))
         {
             return new ItemExclusionEvaluation(
                 Outcome: recorded.Outcome,
                 Detail: recorded.Detail,
-                Breakdown: breakdown);
+                Breakdown: recorded.Breakdown);
         }
 
         if (matches.IsEmpty)
@@ -2402,6 +2440,20 @@ internal static class ExperienceSelectionEngine
                 Outcome: ExperienceItemTraceOutcome.ZeroItemBudget,
                 Detail: null,
                 Breakdown: null);
+        }
+
+        if (initialLayoutError is not null)
+        {
+            return new ItemExclusionEvaluation(
+                Outcome: ExperienceItemTraceOutcome.AdmissionPolicyRejected,
+                Detail: initialLayoutError,
+                Breakdown: null);
+        }
+
+        MmrScoreBreakdown? breakdown = null;
+        if (ranker is not null)
+        {
+            breakdown = ranker.EvaluateBreakdown(matches, appliedRecencyBoost);
         }
 
         if (context.RemainingBudget(group.Key) <= 0)
