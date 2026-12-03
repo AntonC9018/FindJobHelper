@@ -122,6 +122,57 @@ Resume” in the document heading. Experiences are newest-first, individual
 bullets stay intact across automatic page breaks, and an experience may
 continue onto later pages without repeating its heading.
 
+### Querying and tracing experiences
+
+Use `query` to search the experience database by tags and/or text without
+generating a CV. By default, `--include-related-tags` is `true`, so queried
+tags expand through the tag graph to pull in related tags; pass
+`--include-related-tags false` to match only direct tags and exact
+bidirectional aliases.
+
+```bash
+# Tag search with related-tag expansion (default)
+dotnet find-job-helper query \
+  --experience-database compiled_database.dll \
+  --tag ".NET" --tag "Microservices"
+
+# Direct-only tag search plus text filter, formatted as JSON for agents
+dotnet find-job-helper query \
+  --experience-database compiled_database.dll \
+  --tag ".NET" --include-related-tags false \
+  --text "gRPC" --type job --format json
+```
+
+Useful `query` flags: `--tag` (repeatable), `--include-related-tags true|false`
+(default `true`), `--text`, `--type` (`job`, `project`, `bachelorsDegree`,
+`mastersDegree`, `phd`, `award`, `course`, `volunteering`, `club`),
+`--match-all-tags`, `--limit`, and `--format text|json`.
+
+Use `trace` to explain why an experience or bullet was included or excluded for
+a given CV `config.json`. It reports per-section budgets, matched tags, MMR
+score breakdowns, and exact exclusion outcomes (`OutsideConfiguredSections`,
+`NoTagMatches`, `BelowScoreLowerBound`, `ZeroItemBudget`,
+`ExclusionSetConflict`, `AdmissionPolicyRejected`, `SectionBudgetExhausted`,
+`NonPositiveMmrScore`, `Outranked`).
+
+```bash
+# Full trace including XeLaTeX page-height layout admission
+dotnet find-job-helper trace \
+  --config config.json \
+  --experience-database compiled_database.dll \
+  --experience "Example" --only-excluded
+
+# Fast trace skipping XeLaTeX layout (scoring, MMR, and budgets only)
+dotnet find-job-helper trace \
+  --config config.json \
+  --experience-database compiled_database.dll \
+  --tag ".NET" --skip-layout --format json
+```
+
+Useful `trace` flags: `--config`, `--experience`, `--tag` (repeatable),
+`--include-related-tags true|false` (default `true`), `--text`,
+`--only-excluded`, `--skip-layout`, and `--format text|json`.
+
 ### Setting up the workspace
 
 1. Install and instantiate the [templates package](https://www.nuget.org/packages/Anton.FindJobHelper.Templates/): 
