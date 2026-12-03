@@ -12,9 +12,9 @@ public sealed class ApplicationIngestionTests : IDisposable
 
     public ApplicationIngestionTests()
     {
-        _workspaceRoot = Path.Combine(
-            Path.GetTempPath(),
-            $"webui-ingestion-{Guid.NewGuid():N}");
+        var tempRoot = Path.GetTempPath();
+        var runId = Guid.NewGuid().ToString("N");
+        _workspaceRoot = Path.Combine(tempRoot, $"webui-ingestion-{runId}");
         _databasePath = Path.Combine(_workspaceRoot, "data", "jobs.db");
         Directory.CreateDirectory(Path.Combine(_workspaceRoot, "data"));
     }
@@ -54,29 +54,29 @@ public sealed class ApplicationIngestionTests : IDisposable
 
         var report = await ingestion.RefreshAsync(CancellationToken.None);
 
-        Assert.Equal(1, report.Added);
+        Assert.Equal(expected: 1, actual: report.Added);
         Assert.Empty(report.Errors);
 
         var stored = await store.FindApplicationByFolderAsync(
             "42_senior_dotnet_example",
             CancellationToken.None);
         Assert.NotNull(stored);
-        Assert.Equal("https://www.linkedin.com/jobs/view/123", stored.SourceUrl);
-        Assert.Equal("REQ-42", stored.RequisitionId);
+        Assert.Equal(expected: "https://www.linkedin.com/jobs/view/123", actual: stored.SourceUrl);
+        Assert.Equal(expected: "REQ-42", actual: stored.RequisitionId);
 
         var summaries = await catalog.GetApplicationsAsync(CancellationToken.None);
         var summary = Assert.Single(summaries);
-        Assert.Equal("https://www.linkedin.com/jobs/view/123", summary.SourceUrl);
-        Assert.Equal("REQ-42", summary.RequisitionId);
+        Assert.Equal(expected: "https://www.linkedin.com/jobs/view/123", actual: summary.SourceUrl);
+        Assert.Equal(expected: "REQ-42", actual: summary.RequisitionId);
 
         var json = JsonSerializer.Serialize(summary, JsonSerializerOptions.Web);
         using var document = JsonDocument.Parse(json);
         Assert.Equal(
-            "https://www.linkedin.com/jobs/view/123",
-            document.RootElement.GetProperty("sourceUrl").GetString());
+            expected: "https://www.linkedin.com/jobs/view/123",
+            actual: document.RootElement.GetProperty("sourceUrl").GetString());
         Assert.Equal(
-            "REQ-42",
-            document.RootElement.GetProperty("requisitionId").GetString());
+            expected: "REQ-42",
+            actual: document.RootElement.GetProperty("requisitionId").GetString());
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public sealed class ApplicationIngestionTests : IDisposable
         var catalog = new ApplicationCatalog(store);
 
         var firstReport = await ingestion.RefreshAsync(CancellationToken.None);
-        Assert.Equal(1, firstReport.Added);
-        Assert.Equal(1, firstReport.EventsAppended);
+        Assert.Equal(expected: 1, actual: firstReport.Added);
+        Assert.Equal(expected: 1, actual: firstReport.EventsAppended);
 
         WriteMetadata(
             folder: "42_senior_dotnet_example",
@@ -117,13 +117,13 @@ public sealed class ApplicationIngestionTests : IDisposable
                 """);
 
         var secondReport = await ingestion.RefreshAsync(CancellationToken.None);
-        Assert.Equal(1, secondReport.Updated);
-        Assert.Equal(0, secondReport.EventsAppended);
+        Assert.Equal(expected: 1, actual: secondReport.Updated);
+        Assert.Equal(expected: 0, actual: secondReport.EventsAppended);
 
         var summary = await catalog.FindByKeyAsync("42", CancellationToken.None);
         Assert.NotNull(summary);
-        Assert.Equal("https://boards.greenhouse.io/example/jobs/999", summary.SourceUrl);
-        Assert.Equal("REQ-2", summary.RequisitionId);
+        Assert.Equal(expected: "https://boards.greenhouse.io/example/jobs/999", actual: summary.SourceUrl);
+        Assert.Equal(expected: "REQ-2", actual: summary.RequisitionId);
         Assert.Single(summary.Events);
     }
 
@@ -142,6 +142,6 @@ public sealed class ApplicationIngestionTests : IDisposable
         var folderPath = Path.Combine(_workspaceRoot, "data", folder);
         Directory.CreateDirectory(folderPath);
         var metadataPath = Path.Combine(folderPath, "metadata.json");
-        File.WriteAllText(metadataPath, json);
+        File.WriteAllText(path: metadataPath, contents: json);
     }
 }

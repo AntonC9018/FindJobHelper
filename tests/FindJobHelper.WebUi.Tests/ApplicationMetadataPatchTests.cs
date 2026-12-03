@@ -22,21 +22,24 @@ public sealed class ApplicationMetadataPatchTests
             }
             """;
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "sent", "emailed CV");
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "sent", note: "emailed CV");
 
-        var document = JsonDocument.Parse(
+        using var document = JsonDocument.Parse(
             patched,
             new JsonDocumentOptions
             {
                 AllowTrailingCommas = true,
                 CommentHandling = JsonCommentHandling.Skip,
             });
-        Assert.Equal("sent", document.RootElement.GetProperty("state").GetString());
-        Assert.Equal("sent", document.RootElement.GetProperty("status").GetString());
-        Assert.Equal("emailed CV", document.RootElement.GetProperty("state_note").GetString());
-        Assert.Contains("// Applied through the careers portal.", patched, StringComparison.Ordinal);
-        Assert.Contains("// Keep an eye on this one.", patched, StringComparison.Ordinal);
-        Assert.Contains("\"nr\": \"100\"", patched, StringComparison.Ordinal);
+        var state = document.RootElement.GetProperty("state").GetString();
+        var status = document.RootElement.GetProperty("status").GetString();
+        var stateNote = document.RootElement.GetProperty("state_note").GetString();
+        Assert.Equal(expected: "sent", actual: state);
+        Assert.Equal(expected: "sent", actual: status);
+        Assert.Equal(expected: "emailed CV", actual: stateNote);
+        Assert.Contains(expectedSubstring: "// Applied through the careers portal.", actualString: patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "// Keep an eye on this one.", actualString: patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "\"nr\": \"100\"", actualString: patched, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -44,10 +47,10 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = """{ "title": "Developer", "state": "sent", "state_note": "emailed CV" }""";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "n/a", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "n/a", note: null);
 
-        Assert.DoesNotContain("state_note", patched, StringComparison.Ordinal);
-        Assert.Contains("\"state\": \"n/a\"", patched, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "state_note", actualString: patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "\"state\": \"n/a\"", actualString: patched, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -55,10 +58,10 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = """{ "title": "Developer", "state": "added", "note": "old" }""";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "sent", "new note");
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "sent", note: "new note");
 
-        Assert.DoesNotContain("\"note\"", patched, StringComparison.Ordinal);
-        Assert.Contains("\"state_note\": \"new note\"", patched, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedSubstring: "\"note\"", actualString: patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "\"state_note\": \"new note\"", actualString: patched, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -66,21 +69,22 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = """{ "title": "Developer", "company": "Company" }""";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "added", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "added", note: null);
 
         Assert.Equal(
-            "{ \"title\": \"Developer\", \"company\": \"Company\","
+            expected: "{ \"title\": \"Developer\", \"company\": \"Company\","
             + " \"state\": \"added\", \"status\": \"added\" }",
-            patched);
+            actual: patched);
     }
 
     [Fact]
     public void EmptyObjectGetsStateEntries()
     {
-        var patched = ApplicationMetadata.PatchStateJson("{}", "added", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: "{}", stateWireName: "added", note: null);
 
-        var document = JsonDocument.Parse(patched);
-        Assert.Equal("added", document.RootElement.GetProperty("state").GetString());
+        using var document = JsonDocument.Parse(patched);
+        var state = document.RootElement.GetProperty("state").GetString();
+        Assert.Equal(expected: "added", actual: state);
     }
 
     [Fact]
@@ -88,7 +92,7 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = "{\n  \"title\": \"Developer\",\n  \"company\": \"Company\"\n}";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "generated", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "generated", note: null);
 
         var expected = "{\n"
             + "  \"title\": \"Developer\",\n"
@@ -96,7 +100,7 @@ public sealed class ApplicationMetadataPatchTests
             + "  \"state\": \"generated\",\n"
             + "  \"status\": \"generated\"\n"
             + "}";
-        Assert.Equal(expected, patched);
+        Assert.Equal(expected: expected, actual: patched);
     }
 
     [Fact]
@@ -104,10 +108,10 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = """{ "title": "Developer Chișinău", "state": "added" }""";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "sent", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "sent", note: null);
 
-        Assert.Contains("Developer Chișinău", patched, StringComparison.Ordinal);
-        Assert.Contains("\"state\": \"sent\"", patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "Developer Chișinău", actualString: patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "\"state\": \"sent\"", actualString: patched, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -115,9 +119,9 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = """{ "title": "C++, C#, {json}, arrays", "state": "added" }""";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "sent", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "sent", note: null);
 
-        Assert.Contains("C++, C#, {json}, arrays", patched, StringComparison.Ordinal);
+        Assert.Contains(expectedSubstring: "C++, C#, {json}, arrays", actualString: patched, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -132,20 +136,25 @@ public sealed class ApplicationMetadataPatchTests
             }
             """;
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "sent", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "sent", note: null);
 
-        var document = JsonDocument.Parse(
+        using var document = JsonDocument.Parse(
             patched,
-            new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
-        Assert.Equal("Developer", document.RootElement.GetProperty("title").GetString());
-        Assert.Equal("sent", document.RootElement.GetProperty("state").GetString());
+            new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip
+            });
+        var title = document.RootElement.GetProperty("title").GetString();
+        var state = document.RootElement.GetProperty("state").GetString();
+        Assert.Equal(expected: "Developer", actual: title);
+        Assert.Equal(expected: "sent", actual: state);
     }
 
     [Fact]
     public void NonObjectRootThrows()
     {
         Assert.Throws<InvalidOperationException>(
-            () => ApplicationMetadata.PatchStateJson("[]", "added", null));
+            () => ApplicationMetadata.PatchStateJson(json: "[]", stateWireName: "added", note: null));
     }
 
     [Fact]
@@ -153,17 +162,17 @@ public sealed class ApplicationMetadataPatchTests
     {
         var json = """{ "title": "Developer", "state": "added", }""";
 
-        var patched = ApplicationMetadata.PatchStateJson(json, "sent", null);
+        var patched = ApplicationMetadata.PatchStateJson(json: json, stateWireName: "sent", note: null);
 
-        var document = JsonDocument.Parse(
+        using var document = JsonDocument.Parse(
             patched,
-            new JsonDocumentOptions { AllowTrailingCommas = true });
-        Assert.Equal("Developer", document.RootElement.GetProperty("title").GetString());
-        Assert.Equal("sent", document.RootElement.GetProperty("state").GetString());
-    }
-
-    private static string Normalize(string text)
-    {
-        return text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+            new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true
+            });
+        var title = document.RootElement.GetProperty("title").GetString();
+        var state = document.RootElement.GetProperty("state").GetString();
+        Assert.Equal(expected: "Developer", actual: title);
+        Assert.Equal(expected: "sent", actual: state);
     }
 }
