@@ -114,12 +114,20 @@ public sealed record ExperienceSelectionTrace(
         var filteredExperiences = ImmutableArray.CreateBuilder<ExperienceListTrace>();
         foreach (var experience in Experiences)
         {
-            if (experienceQuery is not null && !MatchesExperienceQuery(experience, experienceQuery))
+            if (experienceQuery is not null)
             {
-                continue;
+                if (!MatchesExperienceTitleOrPlace(experience, experienceQuery))
+                {
+                    continue;
+                }
             }
 
-            var headerMatchesText = textQuery is not null && MatchesExperienceQuery(experience, textQuery);
+            var headerMatchesText = false;
+            if (textQuery is not null)
+            {
+                headerMatchesText = ExperienceHeaderMatchesText(experience, textQuery);
+            }
+
             var filteredItems = FilterItems(
                 items: experience.Items,
                 filterTags: filterTags,
@@ -162,9 +170,12 @@ public sealed record ExperienceSelectionTrace(
             return "Excluded: experience type does not match any configured CV section.";
         }
 
-        if (included && !includedAsEmptyHeading)
+        if (included)
         {
-            return $"Included in '{section}' with {selectedItemCount} of {totalItemCount} item(s).";
+            if (!includedAsEmptyHeading)
+            {
+                return $"Included in '{section}' with {selectedItemCount} of {totalItemCount} item(s).";
+            }
         }
 
         var reasonSummary = SummarizeExclusionReasons(items);
@@ -217,7 +228,7 @@ public sealed record ExperienceSelectionTrace(
         return $"{countText} {label}";
     }
 
-    private static bool MatchesExperienceQuery(ExperienceListTrace experience, string query)
+    private static bool MatchesExperienceTitleOrPlace(ExperienceListTrace experience, string query)
     {
         if (experience.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
         {
@@ -225,6 +236,16 @@ public sealed record ExperienceSelectionTrace(
         }
 
         if (experience.Place.Contains(query, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool ExperienceHeaderMatchesText(ExperienceListTrace experience, string query)
+    {
+        if (MatchesExperienceTitleOrPlace(experience, query))
         {
             return true;
         }
@@ -262,15 +283,22 @@ public sealed record ExperienceSelectionTrace(
         var result = ImmutableArray.CreateBuilder<ExperienceItemTrace>();
         foreach (var item in items)
         {
-            if (onlyExcluded && item.Outcome == ExperienceItemTraceOutcome.Selected)
+            if (onlyExcluded)
             {
-                continue;
+                if (item.Outcome == ExperienceItemTraceOutcome.Selected)
+                {
+                    continue;
+                }
             }
 
             if (hasTagFilter)
             {
                 var tagRefs = item.AllTags
-                    .Select(static tag => new TagReference(new Tag(tag.Tag), tag.Score))
+                    .Select(static itemTag =>
+                    {
+                        var tag = new Tag(itemTag.Tag);
+                        return new TagReference(tag, itemTag.Score);
+                    })
                     .ToImmutableArray();
                 var matches = filterTags.Match(tagRefs);
                 if (matches.IsEmpty)
@@ -336,9 +364,12 @@ public sealed record ExperienceSelectionTrace(
         if (onlyExcluded)
         {
             var allItemsSelected = experience.SelectedItemCount == experience.TotalItemCount;
-            if (experience.Included && allItemsSelected)
+            if (experience.Included)
             {
-                return false;
+                if (allItemsSelected)
+                {
+                    return false;
+                }
             }
         }
 

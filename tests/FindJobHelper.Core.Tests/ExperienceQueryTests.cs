@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using FindJobHelper.Core.Helper;
 using FindJobHelper.CVGeneration;
 
 namespace FindJobHelper.Core.Tests;
@@ -157,6 +158,22 @@ public sealed class ExperienceQueryTests
         var urlItem = Assert.Single(urlMatch.Items);
         Assert.True(urlItem.MatchedText);
         Assert.Contains(expected: "https://crates.io/demo", collection: urlItem.Urls);
+
+        var embeddedLinkResult = ExperienceQueryEngine.Execute(
+            database: fixture.Database,
+            tagsDatabase: fixture.TagsDatabase,
+            request: new ExperienceQueryRequest
+            {
+                Text = "change/123",
+            });
+
+        var embeddedLinkMatch = Assert.Single(embeddedLinkResult.Matches);
+        Assert.Equal(expected: "Rust CLI Tool", actual: embeddedLinkMatch.Title);
+        var embeddedLinkItem = Assert.Single(embeddedLinkMatch.Items);
+        Assert.True(embeddedLinkItem.MatchedText);
+        Assert.Contains(
+            expected: "https://example.test/change/123",
+            collection: embeddedLinkItem.Urls);
     }
 
     [Fact]
@@ -343,7 +360,15 @@ public sealed class ExperienceQueryTests
             project.DateRange(DateRange.Completed(start: start, end: end));
             project.Item(item =>
             {
-                item.Text($"Published a fast parser CLI.");
+                var link = new Href
+                {
+                    Url = new Uri("https://example.test/change/123"),
+                    Text = new PlainText
+                    {
+                        Text = "details",
+                    },
+                };
+                item.Text($"Published a fast parser CLI ({link}).");
                 item.Url("https://crates.io/demo");
                 item.Tag(rustTag, 10);
             });

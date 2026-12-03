@@ -336,16 +336,18 @@ public sealed class ExperienceSearch
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(admissionPolicy);
         ArgumentNullException.ThrowIfNull(progress);
-        return ExperienceSelectionEngine.SelectForTrace(
-            lists: database.Experiences,
-            tags: _tags,
-            mmr: _mmr,
-            groups: _groups,
-            admissionPolicy: admissionPolicy,
-            currentDate: DateOnly.FromDateTime(DateTime.Today),
-            progress: progress,
-            initialLayoutError: null,
-            cancellationToken: cancellationToken);
+        var run = new SelectionRunRequest(
+            Lists: database.Experiences,
+            Tags: _tags,
+            Mmr: _mmr,
+            Groups: _groups,
+            AdmissionPolicy: admissionPolicy,
+            CurrentDate: DateOnly.FromDateTime(DateTime.Today),
+            Progress: progress,
+            CaptureLayoutException: true,
+            InitialLayoutError: null,
+            CancellationToken: cancellationToken);
+        return ExperienceSelectionEngine.SelectForTrace(run);
     }
 
     internal ExperienceSelectionTrace RunAbortedLayoutTrace(
@@ -357,16 +359,18 @@ public sealed class ExperienceSearch
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(layoutError);
         ArgumentNullException.ThrowIfNull(progress);
-        var execution = ExperienceSelectionEngine.SelectForTrace(
-            lists: database.Experiences,
-            tags: _tags,
-            mmr: _mmr,
-            groups: _groups,
-            admissionPolicy: UnlimitedSelectionAdmissionPolicy.Instance,
-            currentDate: DateOnly.FromDateTime(DateTime.Today),
-            progress: progress,
-            initialLayoutError: layoutError,
-            cancellationToken: cancellationToken);
+        var run = new SelectionRunRequest(
+            Lists: database.Experiences,
+            Tags: _tags,
+            Mmr: _mmr,
+            Groups: _groups,
+            AdmissionPolicy: UnlimitedSelectionAdmissionPolicy.Instance,
+            CurrentDate: DateOnly.FromDateTime(DateTime.Today),
+            Progress: progress,
+            CaptureLayoutException: true,
+            InitialLayoutError: layoutError,
+            CancellationToken: cancellationToken);
+        var execution = ExperienceSelectionEngine.SelectForTrace(run);
         return execution.Trace with
         {
             LayoutEvaluated = true,
@@ -374,6 +378,18 @@ public sealed class ExperienceSearch
         };
     }
 }
+
+internal readonly record struct SelectionRunRequest(
+    IEnumerable<ExperienceList> Lists,
+    WeightedTags Tags,
+    MmrOptions Mmr,
+    ImmutableArray<ExperienceSelectionGroup> Groups,
+    ISelectionAdmissionPolicy AdmissionPolicy,
+    DateOnly CurrentDate,
+    IProgressReporter Progress,
+    bool CaptureLayoutException,
+    string? InitialLayoutError,
+    CancellationToken CancellationToken);
 
 internal readonly record struct ExperienceSelectionTraceExecution(
     ExperienceSelectionTrace Trace,
@@ -564,41 +580,23 @@ internal static class ExperienceSelectionEngine
         DateOnly currentDate,
         IProgressReporter progress)
     {
-        return SelectCore(
-            lists: lists,
-            tags: tags,
-            mmr: mmr,
-            groups: groups,
-            admissionPolicy: admissionPolicy,
-            currentDate: currentDate,
-            progress: progress,
-            captureLayoutException: false,
-            initialLayoutError: null,
-            cancellationToken: CancellationToken.None).Result;
+        var run = new SelectionRunRequest(
+            Lists: lists,
+            Tags: tags,
+            Mmr: mmr,
+            Groups: groups,
+            AdmissionPolicy: admissionPolicy,
+            CurrentDate: currentDate,
+            Progress: progress,
+            CaptureLayoutException: false,
+            InitialLayoutError: null,
+            CancellationToken: CancellationToken.None);
+        return SelectCore(run).Result;
     }
 
-    public static ExperienceSelectionTraceExecution SelectForTrace(
-        IEnumerable<ExperienceList> lists,
-        WeightedTags tags,
-        MmrOptions mmr,
-        ImmutableArray<ExperienceSelectionGroup> groups,
-        ISelectionAdmissionPolicy admissionPolicy,
-        DateOnly currentDate,
-        IProgressReporter progress,
-        string? initialLayoutError,
-        CancellationToken cancellationToken = default)
+    public static ExperienceSelectionTraceExecution SelectForTrace(SelectionRunRequest run)
     {
-        var execution = SelectCore(
-            lists: lists,
-            tags: tags,
-            mmr: mmr,
-            groups: groups,
-            admissionPolicy: admissionPolicy,
-            currentDate: currentDate,
-            progress: progress,
-            captureLayoutException: true,
-            initialLayoutError: initialLayoutError,
-            cancellationToken: cancellationToken);
+        var execution = SelectCore(run);
         return new ExperienceSelectionTraceExecution(
             Trace: execution.Result.Trace,
             LayoutError: execution.LayoutError);
@@ -608,18 +606,18 @@ internal static class ExperienceSelectionEngine
         SearchResult Result,
         string? LayoutError);
 
-    private static SelectionCoreResult SelectCore(
-        IEnumerable<ExperienceList> lists,
-        WeightedTags tags,
-        MmrOptions mmr,
-        ImmutableArray<ExperienceSelectionGroup> groups,
-        ISelectionAdmissionPolicy admissionPolicy,
-        DateOnly currentDate,
-        IProgressReporter progress,
-        bool captureLayoutException,
-        string? initialLayoutError,
-        CancellationToken cancellationToken)
+    private static SelectionCoreResult SelectCore(SelectionRunRequest run)
     {
+        var lists = run.Lists;
+        var tags = run.Tags;
+        var mmr = run.Mmr;
+        var groups = run.Groups;
+        var admissionPolicy = run.AdmissionPolicy;
+        var currentDate = run.CurrentDate;
+        var progress = run.Progress;
+        var captureLayoutException = run.CaptureLayoutException;
+        var initialLayoutError = run.InitialLayoutError;
+        var cancellationToken = run.CancellationToken;
         ArgumentNullException.ThrowIfNull(lists);
         ArgumentNullException.ThrowIfNull(tags);
         ArgumentNullException.ThrowIfNull(mmr);
@@ -686,7 +684,7 @@ internal static class ExperienceSelectionEngine
         if (initialLayoutError is not null)
         {
             return new SelectionCoreResult(
-                Result: CompleteOutput(),
+                Result: CompleteOutput(abortedLayoutError: initialLayoutError),
                 LayoutError: initialLayoutError);
         }
 
@@ -701,7 +699,7 @@ internal static class ExperienceSelectionEngine
         }
 
         return new SelectionCoreResult(
-            Result: CompleteOutput(),
+            Result: CompleteOutput(abortedLayoutError: layoutError),
             LayoutError: layoutError);
 
         void RunSelection()
@@ -825,7 +823,7 @@ internal static class ExperienceSelectionEngine
             return false;
         }
 
-        SearchResult CompleteOutput()
+        SearchResult CompleteOutput(string? abortedLayoutError)
         {
             progressTracker.ResolveRemaining(
                 capacityWasFilled: !context.HasRemainingBudget);
@@ -837,7 +835,7 @@ internal static class ExperienceSelectionEngine
                 ranker: ranker,
                 context: context,
                 admissionPolicy: admissionPolicy,
-                initialLayoutError: initialLayoutError);
+                abortedLayoutError: abortedLayoutError);
             var output = context.Output(trace);
             progressTracker.CompleteAssembly();
             return output;
@@ -1643,6 +1641,7 @@ internal static class ExperienceSelectionEngine
                     rejectionReason: decision.Rejection!.Reason);
             }
 
+            _admissionPolicy.Commit(admission);
             ref var groupResults = ref CollectionsMarshal.GetValueRefOrAddDefault(
                 Results,
                 group.Key,
@@ -1650,7 +1649,6 @@ internal static class ExperienceSelectionEngine
             groupResults ??= new();
             groupResults.TryAdd(list, []);
             _listOrders.TryAdd(list, listIndex);
-            _admissionPolicy.Commit(admission);
         }
 
         public bool TryAdd(
@@ -1715,6 +1713,8 @@ internal static class ExperienceSelectionEngine
                 return false;
             }
 
+            _admissionPolicy.Commit(admission);
+
             ref var groupResults = ref CollectionsMarshal.GetValueRefOrAddDefault(
                 Results,
                 candidate.Group.Key,
@@ -1743,7 +1743,6 @@ internal static class ExperienceSelectionEngine
             }
 
             _remainingMaximumBudgets[candidate.Group.Key] -= _temp.Count;
-            _admissionPolicy.Commit(admission);
             return true;
 
             void ApplyAlreadyAddedRequirement()
@@ -2189,7 +2188,7 @@ internal static class ExperienceSelectionEngine
         MmrRanker? ranker,
         SelectionContext context,
         ISelectionAdmissionPolicy admissionPolicy,
-        string? initialLayoutError)
+        string? abortedLayoutError)
     {
         var scoredListByList = groupedLists.ToDictionary(
             keySelector: static scored => scored.List,
@@ -2227,7 +2226,7 @@ internal static class ExperienceSelectionEngine
                 ranker: ranker,
                 context: context,
                 admissionPolicy: admissionPolicy,
-                initialLayoutError: initialLayoutError);
+                abortedLayoutError: abortedLayoutError);
 
             var selectedCount = itemTraces.Count(static item => item.Outcome == ExperienceItemTraceOutcome.Selected);
             var includedInResults = IsIncludedInResults(
@@ -2246,9 +2245,7 @@ internal static class ExperienceSelectionEngine
 
             var dateRangeText = list.DateRange.ToString();
             var descriptionText = list.Description?.ToString();
-            var listUrls = list.Urls
-                .Select(static url => url.Value)
-                .ToImmutableArray();
+            var listUrls = ExperienceQueryEngine.CollectSearchableUrls(list.Urls, list.Description);
             experienceTraces.Add(new ExperienceListTrace(
                 Title: list.Title.Value,
                 Place: list.Place.Name.Value,
@@ -2306,7 +2303,7 @@ internal static class ExperienceSelectionEngine
         MmrRanker? ranker,
         SelectionContext context,
         ISelectionAdmissionPolicy admissionPolicy,
-        string? initialLayoutError)
+        string? abortedLayoutError)
     {
         var builder = ImmutableArray.CreateBuilder<ExperienceItemTrace>(list.Items.Length);
         var group = scoredList?.Group;
@@ -2321,9 +2318,7 @@ internal static class ExperienceSelectionEngine
                 : scoredList.Items[index].Matches;
             var matchedTags = BuildTraceTagMatches(matches);
             var allTags = ExperienceQueryEngine.ToItemTags(item.Tags);
-            var itemUrls = item.Urls
-                .Select(static url => url.Value)
-                .ToImmutableArray();
+            var itemUrls = ExperienceQueryEngine.CollectSearchableUrls(item.Urls, item.Text);
 
             if (context.Added.Contains(item))
             {
@@ -2366,7 +2361,7 @@ internal static class ExperienceSelectionEngine
                 ranker: ranker,
                 context: context,
                 admissionPolicy: admissionPolicy,
-                initialLayoutError: initialLayoutError);
+                abortedLayoutError: abortedLayoutError);
 
             builder.Add(new ExperienceItemTrace(
                 ItemIndex: index,
@@ -2400,7 +2395,7 @@ internal static class ExperienceSelectionEngine
         MmrRanker? ranker,
         SelectionContext context,
         ISelectionAdmissionPolicy admissionPolicy,
-        string? initialLayoutError)
+        string? abortedLayoutError)
     {
         if (group is null)
         {
@@ -2442,11 +2437,11 @@ internal static class ExperienceSelectionEngine
                 Breakdown: null);
         }
 
-        if (initialLayoutError is not null)
+        if (abortedLayoutError is not null)
         {
             return new ItemExclusionEvaluation(
                 Outcome: ExperienceItemTraceOutcome.AdmissionPolicyRejected,
-                Detail: initialLayoutError,
+                Detail: abortedLayoutError,
                 Breakdown: null);
         }
 

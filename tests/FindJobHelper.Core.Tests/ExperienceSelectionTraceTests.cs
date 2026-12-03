@@ -338,7 +338,15 @@ public sealed class ExperienceSelectionTraceTests
             job.DateRange(DateRange.Ongoing(start));
             job.Item(item =>
             {
-                item.Text($"Built a .NET collector.");
+                var link = new Href
+                {
+                    Url = new Uri("https://example.test/embed/456"),
+                    Text = new PlainText
+                    {
+                        Text = "spec",
+                    },
+                };
+                item.Text($"Built a .NET collector ({link}).");
                 item.Url("https://example.test/collector-pr");
                 item.Tag(dotnetTag, 10);
             });
@@ -394,6 +402,22 @@ public sealed class ExperienceSelectionTraceTests
             tagsDatabase: tagsDatabase);
         var matchedExperience = Assert.Single(byItemUrl.Experiences);
         Assert.Single(matchedExperience.Items);
+
+        var byEmbeddedLink = trace.Filter(
+            filter: new ExperienceSelectionTraceFilter
+            {
+                Text = "embed/456",
+            },
+            tagsDatabase: tagsDatabase);
+        Assert.Single(byEmbeddedLink.Experiences);
+
+        var experienceFilterByDescription = trace.Filter(
+            filter: new ExperienceSelectionTraceFilter
+            {
+                ExperienceText = "observability telemetry",
+            },
+            tagsDatabase: tagsDatabase);
+        Assert.Empty(experienceFilterByDescription.Experiences);
     }
 
     [Fact]
@@ -563,6 +587,11 @@ public sealed class ExperienceSelectionTraceTests
                 item.Tag(dotnetTag, 9);
                 item.Required().Always();
             });
+            job.Item(item =>
+            {
+                item.Text($"Unreached normal bullet.");
+                item.Tag(dotnetTag, 8);
+            });
         });
 
         var database = dbBuilder.Build();
@@ -593,6 +622,7 @@ public sealed class ExperienceSelectionTraceTests
         var listId = new ExperienceListId(0);
         var firstItemId = new ExperienceItemId(listId, 0);
         var secondItemId = new ExperienceItemId(listId, 1);
+        var thirdItemId = new ExperienceItemId(listId, 2);
 
         var fixedOverflowHeader = new LatexHeight(900);
         var fixedOverflowFooter = new LatexHeight(200);
@@ -602,6 +632,7 @@ public sealed class ExperienceSelectionTraceTests
             {
                 [firstItemId] = new LatexHeight(20),
                 [secondItemId] = new LatexHeight(20),
+                [thirdItemId] = new LatexHeight(20),
             },
             experienceHeadings: new Dictionary<ExperienceListId, LatexHeight>
             {
@@ -651,6 +682,7 @@ public sealed class ExperienceSelectionTraceTests
             {
                 [firstItemId] = new LatexHeight(20),
                 [secondItemId] = new LatexHeight(950),
+                [thirdItemId] = new LatexHeight(20),
             },
             experienceHeadings: new Dictionary<ExperienceListId, LatexHeight>
             {
@@ -682,9 +714,12 @@ public sealed class ExperienceSelectionTraceTests
         var requiredOverflowJob = Assert.Single(requiredOverflowTrace.Experiences);
         var firstTrace = FindItem(requiredOverflowJob, "First required bullet.");
         var secondTrace = FindItem(requiredOverflowJob, "Oversized required bullet.");
+        var thirdTrace = FindItem(requiredOverflowJob, "Unreached normal bullet.");
         Assert.Equal(expected: ExperienceItemTraceOutcome.Selected, actual: firstTrace.Outcome);
         Assert.Equal(expected: ExperienceItemTraceOutcome.AdmissionPolicyRejected, actual: secondTrace.Outcome);
         Assert.NotNull(secondTrace.RejectionDetail);
+        Assert.Equal(expected: ExperienceItemTraceOutcome.AdmissionPolicyRejected, actual: thirdTrace.Outcome);
+        Assert.Equal(expected: requiredOverflowTrace.LayoutValidationError, actual: thirdTrace.RejectionDetail);
     }
 
     private static ExperienceItemTrace FindItem(ExperienceListTrace experience, string text)

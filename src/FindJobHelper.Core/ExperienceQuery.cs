@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using FindJobHelper.Core.Helper;
 using FindJobHelper.CVGeneration;
 
 namespace FindJobHelper.Core;
@@ -129,9 +130,12 @@ public static class ExperienceQueryEngine
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (request.Type is { } requestedType && experience.Type != requestedType)
+            if (request.Type is { } requestedType)
             {
-                continue;
+                if (experience.Type != requestedType)
+                {
+                    continue;
+                }
             }
 
             var candidate = EvaluateExperience(
@@ -260,15 +264,67 @@ public static class ExperienceQueryEngine
             }
         }
 
-        foreach (var url in experience.Urls)
+        var headerUrls = CollectSearchableUrls(experience.Urls, experience.Description);
+        foreach (var url in headerUrls)
         {
-            if (ContainsIgnoreCase(text: url.Value, needle: queryText))
+            if (ContainsIgnoreCase(text: url, needle: queryText))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    internal static ImmutableArray<string> CollectSearchableUrls(
+        ImmutableArray<RegularString> explicitUrls,
+        IRichTextNode? richText)
+    {
+        var urls = ImmutableArray.CreateBuilder<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!explicitUrls.IsDefaultOrEmpty)
+        {
+            foreach (var url in explicitUrls)
+            {
+                if (seen.Add(url.Value))
+                {
+                    urls.Add(url.Value);
+                }
+            }
+        }
+
+        if (richText is not null)
+        {
+            CollectRichTextUrls(richText, seen, urls);
+        }
+
+        return urls.DrainToImmutable();
+    }
+
+    private static void CollectRichTextUrls(
+        IRichTextNode node,
+        HashSet<string> seen,
+        ImmutableArray<string>.Builder urls)
+    {
+        if (node is Href href)
+        {
+            var hrefTarget = href.Url.OriginalString;
+            if (seen.Add(hrefTarget))
+            {
+                urls.Add(hrefTarget);
+            }
+
+            CollectRichTextUrls(href.Text, seen, urls);
+            return;
+        }
+
+        if (node is RichText richText)
+        {
+            foreach (var child in richText.Items)
+            {
+                CollectRichTextUrls(child, seen, urls);
+            }
+        }
     }
 
     internal static ImmutableArray<ExperienceItemTag> ToItemTags(ImmutableArray<TagReference> tags)
@@ -291,9 +347,10 @@ public static class ExperienceQueryEngine
             return true;
         }
 
-        foreach (var url in item.Urls)
+        var itemUrls = CollectSearchableUrls(item.Urls, item.Text);
+        foreach (var url in itemUrls)
         {
-            if (ContainsIgnoreCase(text: url.Value, needle: queryText))
+            if (ContainsIgnoreCase(text: url, needle: queryText))
             {
                 return true;
             }
@@ -372,13 +429,22 @@ public static class ExperienceQueryEngine
         string? normalizedText,
         bool hasTextFilter)
     {
-        var headerMatchesText = hasTextFilter
-            && ExperienceHeaderMatchesText(experience: experience, queryText: normalizedText!);
+        var headerMatchesText = false;
+        if (hasTextFilter)
+        {
+            headerMatchesText = ExperienceHeaderMatchesText(
+                experience: experience,
+                queryText: normalizedText!);
+        }
 
         var matchedItems = ImmutableArray.CreateBuilder<ExperienceQueryItemMatch>();
         var coveredRequiredGroups = new HashSet<RequiredTagGroup>();
         var experienceMatchesTagFilter = !hasTagFilter;
-        var experienceMatchesTextFilter = !hasTextFilter || headerMatchesText;
+        var experienceMatchesTextFilter = !hasTextFilter;
+        if (headerMatchesText)
+        {
+            experienceMatchesTextFilter = true;
+        }
         float totalTagScore = 0;
         float directTagScore = 0;
 
@@ -388,9 +454,17 @@ public static class ExperienceQueryEngine
             var scoredTags = hasTagFilter
                 ? weightedTags.Match(item.Tags)
                 : ScoredTags.Empty;
-            var itemMatchesTags = hasTagFilter && !scoredTags.IsEmpty;
-            var itemMatchesText = hasTextFilter
-                && ItemMatchesText(item: item, queryText: normalizedText!);
+            var itemMatchesTags = false;
+            if (hasTagFilter)
+            {
+                itemMatchesTags = !scoredTags.IsEmpty;
+            }
+
+            var itemMatchesText = false;
+            if (hasTextFilter)
+            {
+                itemMatchesText = ItemMatchesText(item: item, queryText: normalizedText!);
+            }
 
             if (itemMatchesTags)
             {
@@ -423,9 +497,7 @@ public static class ExperienceQueryEngine
             var itemDirectScore = scoredTags.Matches.Sum(static match => match.DirectContribution);
             var itemTagMatches = BuildItemTagMatches(scoredTags);
             var itemText = item.Text.ToString() ?? string.Empty;
-            var itemUrls = item.Urls
-                .Select(static url => url.Value)
-                .ToImmutableArray();
+            var itemUrls = CollectSearchableUrls(item.Urls, item.Text);
             var itemAllTags = ToItemTags(item.Tags);
 
             matchedItems.Add(new ExperienceQueryItemMatch(
@@ -455,9 +527,12 @@ public static class ExperienceQueryEngine
 
         if (hasTagFilter)
         {
-            if (matchAllTags && coveredRequiredGroups.Count < weightedTags.RequiredTagGroups.Length)
+            if (matchAllTags)
             {
-                return null;
+                if (coveredRequiredGroups.Count < weightedTags.RequiredTagGroups.Length)
+                {
+                    return null;
+                }
             }
         }
 
@@ -476,9 +551,7 @@ public static class ExperienceQueryEngine
         }
 
         var description = experience.Description?.ToString();
-        var urls = experience.Urls
-            .Select(static url => url.Value)
-            .ToImmutableArray();
+        var urls = CollectSearchableUrls(experience.Urls, experience.Description);
         var dateRangeText = experience.DateRange.ToString();
         var match = new ExperienceQueryMatch(
             Title: experience.Title.Value,
