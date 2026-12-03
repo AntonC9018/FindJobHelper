@@ -19,6 +19,8 @@ public sealed record StoredApplication(
     string Company,
     string? CompanyUrl,
     string? JobUrl,
+    string? SourceUrl,
+    string? RequisitionId,
     string State,
     string? StateNote,
     string CreatedAt,
@@ -50,6 +52,8 @@ public sealed record ApplicationValues(
     string Company,
     string? CompanyUrl,
     string? JobUrl,
+    string? SourceUrl,
+    string? RequisitionId,
     string State,
     string? StateNote,
     string CreatedAt,
@@ -98,6 +102,23 @@ public sealed record FolderWriteBatch(
 /// </summary>
 public sealed class JobStore : IDisposable
 {
+    /// <summary>
+    /// Bumped whenever the <c>applications</c> table definition changes, so an
+    /// existing <c>jobs.db</c> gets rebuilt rather than missing new columns or
+    /// rejecting newly added states on insert. The rebuild is the documented
+    /// sqlite table-rebuild dance (create, copy, drop, rename) because sqlite
+    /// has no ALTER for constraints and older rows need the new columns
+    /// defaulted.
+    /// </summary>
+    private const int SchemaVersion = 3;
+
+    private const string ApplicationsTable = "applications";
+
+    private const string EventsTable = "application_events";
+
+    private const string ApplicationSelectColumns =
+        "id, folder, nr, title, company, company_url, job_url, source_url, requisition_id, state, state_note, created_at, recruiter_id";
+
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS applications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,8 +128,10 @@ public sealed class JobStore : IDisposable
             company TEXT NOT NULL DEFAULT '',
             company_url TEXT NULL,
             job_url TEXT NULL,
+            source_url TEXT NULL,
+            requisition_id TEXT NULL,
             state TEXT NOT NULL DEFAULT 'added'
-                CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'n/a', 'other')),
+                CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'n/a', 'other')),
             state_note TEXT NULL,
             created_at TEXT NOT NULL,
             recruiter_id INTEGER NULL REFERENCES recruiters (id) ON DELETE SET NULL
@@ -128,7 +151,7 @@ public sealed class JobStore : IDisposable
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             application_id INTEGER NOT NULL REFERENCES applications (id) ON DELETE CASCADE,
             type TEXT NOT NULL
-                CHECK (type IN ('added', 'generated', 'sent', 'followed-up', 'state_changed', 'note', 'recruiter_updated')),
+                CHECK (type IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'state_changed', 'note', 'recruiter_updated')),
             occurred_at TEXT NOT NULL,
             note TEXT NULL,
             payload TEXT NULL
@@ -182,8 +205,142 @@ public sealed class JobStore : IDisposable
         }
 
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
+        await RebuildTablesForOlderSchemaAsync(connection, cancellationToken);
         using var command = connection.CreateCommand();
         command.CommandText = Schema;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await SetUserVersionAsync(connection, SchemaVersion, cancellationToken);
+    }
+
+    /// <summary>
+    /// A <c>jobs.db</c> written before the current CHECK constraints keeps the
+    /// old ones, because <c>CREATE TABLE IF NOT EXISTS</c> never redefines an
+    /// existing table. Without this the first write of a newly added state or
+    /// event type fails the constraint, so an older db has its tables rebuilt
+    /// by copying their rows into fresh tables with the current definitions. A
+    /// brand-new db has user_version 0 and no tables, and is left to
+    /// <see cref="Schema"/>.
+    /// </summary>
+    private static async Task RebuildTablesForOlderSchemaAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var userVersion = await ReadUserVersionAsync(connection, cancellationToken);
+        if (userVersion == SchemaVersion)
+        {
+            return;
+        }
+
+        if (await TableExistsAsync(connection, EventsTable, cancellationToken))
+        {
+            await RebuildApplicationEventsAsync(connection, cancellationToken);
+        }
+
+        if (await TableExistsAsync(connection, ApplicationsTable, cancellationToken))
+        {
+            await RebuildApplicationsAsync(connection, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds <c>applications</c> in place, keeping ids so the event log and
+    /// the folder-key lookups stay valid. Foreign keys are off for the swap:
+    /// dropping the old table would otherwise cascade-delete every event row
+    /// that references it.
+    /// </summary>
+    private static async Task RebuildApplicationsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        const string rebuild = """
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE applications_rebuilt (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                folder TEXT NOT NULL UNIQUE,
+                nr TEXT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                company TEXT NOT NULL DEFAULT '',
+                company_url TEXT NULL,
+                job_url TEXT NULL,
+                source_url TEXT NULL,
+                requisition_id TEXT NULL,
+                state TEXT NOT NULL DEFAULT 'added'
+                    CHECK (state IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'n/a', 'other')),
+                state_note TEXT NULL,
+                created_at TEXT NOT NULL,
+                recruiter_id INTEGER NULL REFERENCES recruiters (id) ON DELETE SET NULL
+            );
+            INSERT INTO applications_rebuilt (id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id)
+                SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications;
+            DROP TABLE applications;
+            ALTER TABLE applications_rebuilt RENAME TO applications;
+            PRAGMA foreign_keys = ON;
+            """;
+        using var command = connection.CreateCommand();
+        command.CommandText = rebuild;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Rebuilds <c>application_events</c> the same way. Its index is recreated
+    /// by <see cref="Schema"/> after the swap, because dropping the old table
+    /// takes the index with it.
+    /// </summary>
+    private static async Task RebuildApplicationEventsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        const string rebuild = """
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE application_events_rebuilt (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                application_id INTEGER NOT NULL REFERENCES applications (id) ON DELETE CASCADE,
+                type TEXT NOT NULL
+                    CHECK (type IN ('added', 'generated', 'sent', 'followed-up', 'interview', 'rejection', 'closed', 'state_changed', 'note', 'recruiter_updated')),
+                occurred_at TEXT NOT NULL,
+                note TEXT NULL,
+                payload TEXT NULL
+            );
+            INSERT INTO application_events_rebuilt (id, application_id, type, occurred_at, note, payload)
+                SELECT id, application_id, type, occurred_at, note, payload FROM application_events;
+            DROP TABLE application_events;
+            ALTER TABLE application_events_rebuilt RENAME TO application_events;
+            PRAGMA foreign_keys = ON;
+            """;
+        using var command = connection.CreateCommand();
+        command.CommandText = rebuild;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task<bool> TableExistsAsync(
+        SqliteConnection connection,
+        string tableName,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name;";
+        AddParameter(command, "$name", tableName);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is not null;
+    }
+
+    private static async Task<int> ReadUserVersionAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return Convert.ToInt32(result, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static async Task SetUserVersionAsync(
+        SqliteConnection connection,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA user_version = {version};";
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -241,7 +398,7 @@ public sealed class JobStore : IDisposable
     {
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications WHERE folder = $folder COLLATE NOCASE;";
+        command.CommandText = $"SELECT {ApplicationSelectColumns} FROM applications WHERE folder = $folder COLLATE NOCASE;";
         AddParameter(command, "$folder", folder);
         using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var hasRow = await reader.ReadAsync(cancellationToken);
@@ -262,7 +419,7 @@ public sealed class JobStore : IDisposable
     {
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications ORDER BY folder COLLATE NOCASE;";
+        command.CommandText = $"SELECT {ApplicationSelectColumns} FROM applications ORDER BY folder COLLATE NOCASE;";
         using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var applications = new List<StoredApplication>();
         while (await reader.ReadAsync(cancellationToken))
@@ -315,7 +472,7 @@ public sealed class JobStore : IDisposable
     {
         using var connection = await OpenConfiguredConnectionAsync(cancellationToken);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id FROM applications WHERE nr = $nr LIMIT 1;";
+        command.CommandText = $"SELECT {ApplicationSelectColumns} FROM applications WHERE nr = $nr LIMIT 1;";
         AddParameter(command, "$nr", nr);
         using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var hasRow = await reader.ReadAsync(cancellationToken);
@@ -543,7 +700,7 @@ public sealed class JobStore : IDisposable
         CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO applications (folder, nr, title, company, company_url, job_url, state, state_note, created_at, recruiter_id) VALUES ($folder, $nr, $title, $company, $companyUrl, $jobUrl, $state, $stateNote, $createdAt, $recruiterId); SELECT last_insert_rowid();";
+        command.CommandText = "INSERT INTO applications (folder, nr, title, company, company_url, job_url, source_url, requisition_id, state, state_note, created_at, recruiter_id) VALUES ($folder, $nr, $title, $company, $companyUrl, $jobUrl, $sourceUrl, $requisitionId, $state, $stateNote, $createdAt, $recruiterId); SELECT last_insert_rowid();";
         AddApplicationParameters(command, values);
         var id = await command.ExecuteScalarAsync(cancellationToken);
         return (long)id!;
@@ -556,7 +713,7 @@ public sealed class JobStore : IDisposable
         CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE applications SET folder = $folder, nr = $nr, title = $title, company = $company, company_url = $companyUrl, job_url = $jobUrl, state = $state, state_note = $stateNote, created_at = $createdAt, recruiter_id = $recruiterId WHERE id = $id;";
+        command.CommandText = "UPDATE applications SET folder = $folder, nr = $nr, title = $title, company = $company, company_url = $companyUrl, job_url = $jobUrl, source_url = $sourceUrl, requisition_id = $requisitionId, state = $state, state_note = $stateNote, created_at = $createdAt, recruiter_id = $recruiterId WHERE id = $id;";
         AddApplicationParameters(command, values);
         AddParameter(command, "$id", applicationId);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -570,6 +727,8 @@ public sealed class JobStore : IDisposable
         AddParameter(command, "$company", values.Company);
         AddParameter(command, "$companyUrl", values.CompanyUrl);
         AddParameter(command, "$jobUrl", values.JobUrl);
+        AddParameter(command, "$sourceUrl", values.SourceUrl);
+        AddParameter(command, "$requisitionId", values.RequisitionId);
         AddParameter(command, "$state", values.State);
         AddParameter(command, "$stateNote", values.StateNote);
         AddParameter(command, "$createdAt", values.CreatedAt);
@@ -621,10 +780,12 @@ public sealed class JobStore : IDisposable
         var company = reader.GetString(4);
         var companyUrl = GetNullableText(reader, 5);
         var jobUrl = GetNullableText(reader, 6);
-        var state = reader.GetString(7);
-        var stateNote = GetNullableText(reader, 8);
-        var createdAt = reader.GetString(9);
-        var recruiterId = GetNullableInt64(reader, 10);
+        var sourceUrl = GetNullableText(reader, 7);
+        var requisitionId = GetNullableText(reader, 8);
+        var state = reader.GetString(9);
+        var stateNote = GetNullableText(reader, 10);
+        var createdAt = reader.GetString(11);
+        var recruiterId = GetNullableInt64(reader, 12);
         return new StoredApplication(
             Id: id,
             Folder: folder,
@@ -633,6 +794,8 @@ public sealed class JobStore : IDisposable
             Company: company,
             CompanyUrl: companyUrl,
             JobUrl: jobUrl,
+            SourceUrl: sourceUrl,
+            RequisitionId: requisitionId,
             State: state,
             StateNote: stateNote,
             CreatedAt: createdAt,

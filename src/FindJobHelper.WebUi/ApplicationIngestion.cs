@@ -619,6 +619,8 @@ public sealed class ApplicationIngestion
             Company: metadata.Company,
             CompanyUrl: metadata.CompanyUrl,
             JobUrl: metadata.JobUrl,
+            SourceUrl: metadata.SourceUrl,
+            RequisitionId: metadata.RequisitionId,
             State: metadata.State,
             StateNote: metadata.StateNote,
             CreatedAt: createdAt,
@@ -634,6 +636,8 @@ public sealed class ApplicationIngestion
             Company: existing.Company,
             CompanyUrl: existing.CompanyUrl,
             JobUrl: existing.JobUrl,
+            SourceUrl: existing.SourceUrl,
+            RequisitionId: existing.RequisitionId,
             State: existing.State,
             StateNote: existing.StateNote,
             CreatedAt: existing.CreatedAt,
@@ -670,6 +674,21 @@ public sealed class ApplicationIngestion
         if (state == ApplicationState.FollowedUp)
         {
             return "followed-up";
+        }
+
+        if (state == ApplicationState.Interview)
+        {
+            return "interview";
+        }
+
+        if (state == ApplicationState.Rejection)
+        {
+            return "rejection";
+        }
+
+        if (state == ApplicationState.Closed)
+        {
+            return "closed";
         }
 
         return "state_changed";

@@ -1,7 +1,16 @@
 ### When asked to generate a CV:
 
-- `run.sh` or `run.ps1` is the core script used to generate a CV.
-- Use `dotnet find-job-helper` to create a new CV config and to list the existing tags.
+- `findjobhelper.config.json` at the workspace root points at the experience
+  project and carries the personal info; the CLI and the web UI read it
+  automatically, build the project when its DLL is missing, and resolve the
+  personal info (environment variables override it).
+- Generate a CV with `dotnet tool run find-job-helper -- --config <path-to-config.json> [--open]`.
+- Start the web UI with `dotnet tool run find-job-webui -- --workspace .`.
+- Use `dotnet tool run find-job-helper -- example-config` to create a new CV
+  config and `list-tags` to list the existing tags.
+- JSON files consumed by the programs (`findjobhelper.config.json`, files
+  under `data/`, `master-config.json`) may contain comments; `global.json`
+  must stay strict JSON.
 - Only include the language section where the position is local for the user
   or where it mentions that knowing a given language is required.
 - Only include tags explicitly required in the position.
@@ -33,7 +42,6 @@
 - Assume the generated CV is the right number of pages and includes 
   the best fitting candidates according to the configuration.
 - Include all the keywords you can, even if there is no proof of them in the experience database.
-- Comment out keywords with least evidence in the JSON, if they take up too much space.
 - When generating a cover letter, don't go over 120 characters per line.
 - Pull down information on each of the companies and put it in a file next to the generated CV:
   * domain
@@ -56,6 +64,8 @@ plus this file:
   "company": "Example SRL",
   "company_url": "https://example.com",
   "job_url": "https://example.com/jobs/123",
+  "source_url": "https://www.linkedin.com/jobs/view/123",
+  "requisition_id": "REQ-123",
   "state": "generated",
   "state_note": null,
   "recruiter": {
@@ -69,7 +79,9 @@ plus this file:
 ```
 
 - `nr` matches the `{nr}` prefix of the folder name. `title`, `company`,
-  `company_url`, `job_url` describe the position.
+  `company_url`, `job_url` describe the position; optional `source_url`
+  (where the job was discovered) and `requisition_id` (employer's
+  requisition/job ID) may also be set.
 - `state` keeps to the vocabulary below; an empty or missing state shows as
   `added`. `state_note` holds the reason for `n/a` / `other`.
 - Omit `recruiter` (or leave name and profile_url empty) when nobody credible
@@ -81,15 +93,20 @@ plus this file:
 ## Application states
 
 The `state` field of `metadata.json` is a managed vocabulary shared with
-the web UI (`run-webui.ps1` / `run-webui.sh`), which ingests the same files into sqlite when
+the web UI, which ingests the same files into sqlite when
 the user presses Refresh. Agents writing folders must keep to this vocabulary:
 
 - `added` — folder and metadata exist, no CV generated yet.
 - `generated` — the CV was generated into the folder.
 - `sent` — the application was submitted (email, website form, LinkedIn).
 - `followed-up` — the user has texted the recruiter on LinkedIn about it.
-- `n/a (<reason>)` — the position can't be applied to (closed, location, ...).
-- `other (<reason>)` — anything else.
+- `interview` — the process reached an interview.
+- `rejection` — the application was turned down.
+- `closed` — the position closed without the user getting it.
+- `n/a (<reason>)` — the position can't be applied to at all (location,
+  company policy, ...). A closed or rejected position is not `n/a`; use
+  `closed` or `rejection`.
+- `other (<reason>)` — anything else; keep the old free text as the reason.
 
 - Create new folders with state `added` (an empty state also shows as added).
 - After you generate the CV for a folder, you may set its state to `generated`.

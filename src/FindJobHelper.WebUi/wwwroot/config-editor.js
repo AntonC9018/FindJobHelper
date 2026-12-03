@@ -3,7 +3,14 @@
  * CodeMirror 6 + offline JSON schema (json5Schema) mounted in the application
  * detail panel: Validate / Save / Discard toolbar, server errors below the
  * editor, schema lint in the gutter, Ctrl+Space / typing for schema
- * completion, Tab accepts the selected completion, Ctrl+S saves.
+ * completion, Tab accepts the selected completion or inserts a literal tab,
+ * Ctrl+S saves.
+ *
+ * Dirty text reaches disk automatically before anything drops the mounted
+ * editor (Config tab close, panel close, Generate buttons, render rebuilds).
+ * Saves are tracked per application key; takeover() waits for them before
+ * fetching, so a reopen mounts post-save content and a rejected save keeps
+ * the panel open.
  *
  * Editor bundle: vendored offline build (no CDN, no workers) in
  * codemirror-bundle.js, exposing window.ConfigEditorCM. Rebuild with esbuild:
@@ -171,6 +178,14 @@
         return segment.replace(/~1/g, "/").replace(/~0/g, "~");
     }
 
+    function handleTab(target, CM) {
+        if (CM.acceptCompletion(target)) {
+            return true;
+        }
+        target.dispatch(target.state.replaceSelection("\t"));
+        return true;
+    }
+
     async function postJson(path, payload) {
         const response = await fetch(path, {
             method: "POST",
@@ -193,6 +208,37 @@
 
     function cacheKeyOf(applicationKey, fileName) {
         return `${applicationKey}::${fileName}`;
+    }
+
+    // In-flight config saves, per application key. Some editor drops are
+    // fire-and-forget (render-driven rebuilds), so a reopen can race the
+    // PUT's write — and the server validates before writing, so the write is
+    // the LAST step of the request. takeover() waits for these to settle
+    // before fetching; otherwise a GET would read pre-save bytes and mount
+    // them as "no changes".
+    const inFlightSaves = new Map();
+
+    // Records a save so whenSavesSettled can wait for it. Overlap (double
+    // Ctrl+S) keeps only the latest promise; each entry removes itself.
+    function trackSave(key, savePromise) {
+        inFlightSaves.set(key, savePromise);
+        const settle = () => {
+            if (inFlightSaves.get(key) === savePromise) inFlightSaves.delete(key);
+        };
+        // then(cleanup, cleanup) rather than finally: a rejection here must
+        // not become an unhandled rejection — save handlers surface their own
+        // errors, and whenSavesSettled only needs the entry to be gone.
+        savePromise.then(settle, settle);
+        return savePromise;
+    }
+
+    // Resolves once no save for the key is in flight; concurrent saves are
+    // awaited in submission order. A failed save still settles, so the reopen
+    // proceeds with whatever reached disk.
+    async function whenSavesSettled(key) {
+        while (inFlightSaves.has(key)) {
+            await inFlightSaves.get(key).catch(() => {});
+        }
     }
 
     function renderErrorBox(box, errors) {
@@ -275,13 +321,13 @@
         extensions.push(CM.keymap.of([
             {
                 key: "Tab",
-                run: (target) => CM.acceptCompletion(target),
+                run: (target) => handleTab(target, CM),
             },
             {
                 key: "Ctrl-s",
                 mac: "Cmd-s",
                 run: () => {
-                    onSave();
+                    trackSave(application.key, onSave());
                     return true;
                 },
             },
@@ -333,16 +379,17 @@
             }
         }
 
-        async function onSave() {
+        async function onSave(silent = false) {
             validate.disabled = true;
             save.disabled = true;
             setStatus("saving…");
             try {
                 // The editor works in LF; restore the file's original line
                 // endings on the way out so saves don't reformat whole files.
+                const doc = getDoc();
                 const content = newLine === "\r\n"
-                    ? getDoc().replace(/\r?\n/g, "\r\n")
-                    : getDoc();
+                    ? doc.replace(/\r?\n/g, "\r\n")
+                    : doc;
                 const { ok, body } = await putJson("/api/applications/config", {
                     key: application.key,
                     content,
@@ -350,20 +397,24 @@
                 if (!ok) {
                     renderErrorBox(errorBox, body.errors || [body.error || "Save rejected."]);
                     setStatus("save rejected — not written", "bad");
-                } else {
-                    savedContent = getDoc();
-                    // Cache what was actually written (original endings
-                    // restored), not the LF-normalized editor text, so the
-                    // cache agrees with disk; savedContent stays normalized
-                    // for the dirty comparison above.
-                    app.fileCache[cacheKeyOf(application.key, fileName)] = content;
-                    renderErrorBox(errorBox, []);
-                    setStatus("saved", "ok");
-                    toast("Config saved.", "success");
+                    return false;
                 }
+                savedContent = doc;
+                // Cache what was actually written (original endings
+                // restored), not the LF-normalized editor text, so the
+                // cache agrees with disk; savedContent stays normalized
+                // for the dirty comparison above.
+                app.fileCache[cacheKeyOf(application.key, fileName)] = content;
+                renderErrorBox(errorBox, []);
+                setStatus("saved", "ok");
+                // Per-keystroke flushes are silent; user-initiated saves keep
+                // the confirmation toast.
+                if (!silent) toast("Config saved.", "success");
+                return true;
             } catch (error) {
                 renderErrorBox(errorBox, [`Save request failed: ${error.message}`]);
                 setStatus("save failed", "bad");
+                return false;
             } finally {
                 validate.disabled = false;
                 refreshDirty();
@@ -390,7 +441,7 @@
         }
 
         validate.addEventListener("click", onValidate);
-        save.addEventListener("click", onSave);
+        save.addEventListener("click", () => trackSave(application.key, onSave()));
         discard.addEventListener("click", () => {
             view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: savedContent } });
             renderErrorBox(errorBox, null);
@@ -398,6 +449,24 @@
             refreshDirty();
         });
         vscode.addEventListener("click", onOpenInVscode);
+
+        // Generate buttons auto-save through this hook, and app.js's flushes
+        // call it before any drop of the mounted editor: dirty editor text
+        // lives only in the browser while everything else reads config.json
+        // from disk, so unsaved edits would otherwise be silently ignored.
+        // { silent: true } suppresses the success toast (per-keystroke
+        // flushes); failures always surface.
+        host._cmSaveIfDirty = async (options = {}) => {
+            const dirty = getDoc() !== savedContent;
+            if (!dirty) {
+                return { saved: true, skipped: true };
+            }
+            const ok = await trackSave(application.key, onSave(Boolean(options.silent)));
+            if (ok) {
+                return { saved: true, autosaved: true };
+            }
+            return { saved: false };
+        };
 
         const poll = setInterval(() => {
             if (!view.dom.isConnected) {
@@ -424,6 +493,9 @@
         host.className = "config-editor-host";
         fileContentNode.style.display = "none";
         fileContentNode.after(host);
+        // Some editor drops are fire-and-forget; fetching now could read
+        // pre-save bytes and mount them as "no changes".
+        await whenSavesSettled(application.key);
         let original;
         let newLine = "\n";
         try {
@@ -443,5 +515,26 @@
         return true;
     }
 
-    window.ConfigEditor = { takeover };
+    // Called by Generate PDF / Debug MD and by app.js's flushes before any
+    // drop of the mounted editor (Config tab close, panel close, re-renders).
+    // Finds the mounted editor for this application (if the Config tab is
+    // open) and saves dirty text first. No mounted editor means nothing to
+    // save. A host without a view (mount still in flight) holds no document
+    // yet, so nothing typed can exist — skipping there is safe.
+    async function saveIfDirty(applicationKey, options = {}) {
+        const row = document.querySelector(`tr.app-row[data-key="${CSS.escape(applicationKey)}"]`);
+        const detail = row && row.nextElementSibling;
+        const isDetail = detail && detail.classList.contains("detail-row");
+        if (!isDetail) {
+            return { saved: true, skipped: true };
+        }
+        const host = detail.querySelector(".config-editor-host");
+        const saveHook = host && host._cmSaveIfDirty;
+        if (!host || !host._cmView || typeof saveHook !== "function") {
+            return { saved: true, skipped: true };
+        }
+        return await saveHook(options);
+    }
+
+    window.ConfigEditor = { takeover, saveIfDirty };
 })();

@@ -1,0 +1,22 @@
+{
+    // The experience project the CLI and the web UI build and load, relative
+    // to this file.
+    "experienceProject": "src/FindJobWorkspace.Provider/FindJobWorkspace.Provider.csproj",
+
+    // Personal info used for the CV header and artifact naming. Environment
+    // variables override this section; user secrets are the fallback. Phone
+    // and email are deliberately commented out in the template: uncomment
+    // and fill them in (this file is meant to be tracked in git, so only
+    // keep personal values here if that is acceptable for the repository).
+    "PersonalInfo": {
+        "FirstName": "Alex",
+        "LastName": "Manager",
+        "Profession": "Software Developer",
+        "City": "Chișinău",
+        "Country": "Moldova",
+        // "Phone": "+373 00 000 000",
+        // "Email": "alex.manager@example.com",
+        "GitHub": "https://github.com/example",
+        "LinkedIn": "https://linkedin.com/in/example",
+    },
+}
