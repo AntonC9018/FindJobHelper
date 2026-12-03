@@ -6,6 +6,8 @@ Console.OutputEncoding = new UTF8Encoding(
 
 var appSettings = new AppSettings();
 appSettings.ArgumentTypeDescriptors.Add(new CvOutputFormatTypeDescriptor());
+appSettings.ArgumentTypeDescriptors.Add(new QueryOutputFormatTypeDescriptor());
+appSettings.ArgumentTypeDescriptors.Add(new ExperienceTypeDescriptor());
 
 return await new AppRunner<CvGenerationCommand>(appSettings)
     .UseDefaultMiddleware()

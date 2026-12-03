@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using CommandDotNet;
 using FindJobHelper.Configuration;
 using FindJobHelper.Configuration.Json;
+using FindJobHelper.Core;
 using FindJobHelper.Core.Helper;
 using FindJobHelper.CVGeneration;
 using FindJobHelper.ExperienceProject;
@@ -87,6 +89,165 @@ public sealed class CvGenerationCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    [Command("query", Description = "Query the experience database by tags (dragging related tags by default) and/or text.")]
+    public async Task<int> Query(
+        QueryExperiencesArguments arguments,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var database = await ResolveExperienceDatabaseAsync(arguments, cancellationToken);
+            ImmutableArray<string> tags = arguments.Tags is null
+                ? []
+                : [.. arguments.Tags];
+            var queryRequest = new ExperienceQueryRequest
+            {
+                Tags = tags,
+                IncludeRelatedTags = arguments.IncludeRelatedTags,
+                Text = arguments.Text,
+                Type = arguments.Type,
+                MatchAllTags = arguments.MatchAllTags,
+                Limit = arguments.Limit,
+            };
+            var pipelineRequest = new ExperienceQueryPipelineRequest
+            {
+                ExperienceDatabasePath = database.DllPath,
+                Query = queryRequest,
+            };
+            var result = ExperienceQueryPipeline.Query(pipelineRequest, cancellationToken);
+            var format = arguments.Format ?? QueryOutputFormat.Text;
+            var rendered = ExperienceQueryFormatter.FormatQuery(result, format);
+            Console.WriteLine(rendered);
+            return ExitCodes.Success;
+        }
+        catch (UnknownQueryTagException ex)
+        {
+            Console.Error.WriteLine($"Query error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            Console.Error.WriteLine($"Query error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (ExperienceDatabaseSourceException ex)
+        {
+            Console.Error.WriteLine($"Experience database error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (ExperienceProjectBuildException ex)
+        {
+            Console.Error.WriteLine($"Experience project build failed: {ex.Message}");
+            return ExitCodes.Error;
+        }
+        catch (ExperienceDatabaseProviderLoadException ex)
+        {
+            Console.Error.WriteLine($"Experience database error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (CvLayoutException ex)
+        {
+            Console.Error.WriteLine($"CV layout validation failed: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+    }
+
+    [Command("trace", Description = "Trace CV selection to explain why experiences and items were included or excluded.")]
+    public async Task<int> Trace(
+        TraceExperiencesArguments arguments,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var database = await ResolveExperienceDatabaseAsync(arguments, cancellationToken);
+            var configuration = await CvSelectionConfigurationLoader.LoadAsync(
+                arguments.Config,
+                cancellationToken);
+            ImmutableArray<string> tags = arguments.Tags is null
+                ? []
+                : [.. arguments.Tags];
+            var filter = new ExperienceSelectionTraceFilter
+            {
+                ExperienceText = arguments.Experience,
+                Tags = tags,
+                IncludeRelatedTags = arguments.IncludeRelatedTags,
+                Text = arguments.Text,
+                OnlyExcluded = arguments.OnlyExcluded,
+            };
+            var request = new ExperienceTracePipelineRequest
+            {
+                Config = configuration,
+                ExperienceDatabasePath = database.DllPath,
+                WorkspaceConfigPath = database.WorkspaceConfigFilePath,
+                Filter = filter,
+                SkipLayout = arguments.SkipLayout,
+                LatexBinDirectory = arguments.LatexBinDirectory,
+                Fonts = arguments.FontValues,
+            };
+            var result = await ExperienceQueryPipeline.TraceAsync(request, cancellationToken);
+            if (!result.Success)
+            {
+                Console.Error.WriteLine(result.Failure!.Message);
+                if (result.Failure.Disposition == CvFailureDisposition.Validation)
+                {
+                    return ExitCodes.ValidationError;
+                }
+
+                return ExitCodes.Error;
+            }
+
+            var format = arguments.Format ?? QueryOutputFormat.Text;
+            var rendered = ExperienceQueryFormatter.FormatTrace(result.Trace!, format);
+            Console.WriteLine(rendered);
+            return ExitCodes.Success;
+        }
+        catch (UnknownQueryTagException ex)
+        {
+            Console.Error.WriteLine($"Trace filter error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (CvConfigurationException ex)
+        {
+            Console.Error.WriteLine($"Configuration error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (ExperienceDatabaseSourceException ex)
+        {
+            Console.Error.WriteLine($"Experience database error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (ExperienceProjectBuildException ex)
+        {
+            Console.Error.WriteLine($"Experience project build failed: {ex.Message}");
+            return ExitCodes.Error;
+        }
+        catch (ExperienceDatabaseProviderLoadException ex)
+        {
+            Console.Error.WriteLine($"Experience database error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (LatexFontConfigurationException ex)
+        {
+            Console.Error.WriteLine($"Configuration error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (CvLayoutException ex)
+        {
+            Console.Error.WriteLine($"CV layout validation failed: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (FileNotFoundException ex)
+        {
+            Console.Error.WriteLine($"Configuration error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"Configuration error: {ex.Message}");
+            return ExitCodes.ValidationError;
+        }
     }
 
     [DefaultCommand]
@@ -284,29 +445,8 @@ public abstract class ExperienceDatabaseArgumentsBase : IArgumentModel
 
 public sealed class ExperienceDatabaseArguments : ExperienceDatabaseArgumentsBase;
 
-public sealed class CvGenerationArguments : ExperienceDatabaseArgumentsBase
+public abstract class LatexRenderArgumentsBase : ExperienceDatabaseArgumentsBase
 {
-    [Option("config", Description = "Path to the JSON CV selection configuration.")]
-    public string Config { get; set; } = null!;
-
-    [Option("output-directory", Description = "Destination directory for the generated artifact.")]
-    public string OutputDirectory { get; set; } = ".";
-
-    [Option(
-        "output-format",
-        Description =
-            "Output format: tex uses the LaTeX renderer and publishes a compiled PDF; md publishes clean Markdown.")]
-    public CvOutputFormat OutputFormat { get; set; } = CvOutputFormat.Tex;
-
-    [Option(
-        "debug",
-        Description =
-            "Override --output-format and publish both clean and annotated Markdown without compiling a PDF.")]
-    public bool Debug { get; set; }
-
-    [Option("open", Description = "Select the generated artifact after a successful generation.")]
-    public bool Open { get; set; }
-
     [Option(
         "latex-bin-directory",
         Description = "Directory containing both latexmk and xelatex. Overrides FINDJOBHELPER_LATEX_BIN_DIRECTORY and automatic discovery.")]
@@ -357,4 +497,109 @@ public sealed class CvGenerationArguments : ExperienceDatabaseArgumentsBase
             return new(Families: families, Scales: scales);
         }
     }
+}
+
+public sealed class QueryExperiencesArguments : ExperienceDatabaseArgumentsBase
+{
+    [Option(
+        "tag",
+        Description = "Filter by tag name (repeatable).")]
+    public List<string>? Tags { get; set; }
+
+    [Option(
+        "include-related-tags",
+        BooleanMode = BooleanMode.Explicit,
+        Description = "Expand queried tags to related tags via the tag graph (default: true).")]
+    public bool IncludeRelatedTags { get; set; } = true;
+
+    [Option(
+        "match-all-tags",
+        Description = "Require an experience to match every specified tag instead of any tag.")]
+    public bool MatchAllTags { get; set; }
+
+    [Option(
+        "text",
+        Description = "Case-insensitive text search across titles, places, descriptions, items, URLs, and tags.")]
+    public string? Text { get; set; }
+
+    [Option(
+        "type",
+        Description = "Filter by experience type (Job, Project, BachelorsDegree, MastersDegree).")]
+    public ExperienceType? Type { get; set; }
+
+    [Option(
+        "limit",
+        Description = "Maximum number of matching experiences to return.")]
+    public int? Limit { get; set; }
+
+    [Option(
+        "format",
+        Description = "Output format: text or json (default: text).")]
+    public QueryOutputFormat? Format { get; set; }
+}
+
+public sealed class TraceExperiencesArguments : LatexRenderArgumentsBase
+{
+    [Option("config", Description = "Path to the JSON CV selection configuration.")]
+    public string Config { get; set; } = null!;
+
+    [Option(
+        "experience",
+        Description = "Filter trace output to experiences whose title or place contains this text.")]
+    public string? Experience { get; set; }
+
+    [Option(
+        "tag",
+        Description = "Filter trace output to items matching the specified tag name(s) (repeatable).")]
+    public List<string>? Tags { get; set; }
+
+    [Option(
+        "include-related-tags",
+        BooleanMode = BooleanMode.Explicit,
+        Description = "Expand --tag filters to related tags via the tag graph (default: true).")]
+    public bool IncludeRelatedTags { get; set; } = true;
+
+    [Option(
+        "text",
+        Description = "Filter trace output to experiences or items matching this text.")]
+    public string? Text { get; set; }
+
+    [Option(
+        "only-excluded",
+        Description = "Show only experiences and items that were not selected.")]
+    public bool OnlyExcluded { get; set; }
+
+    [Option(
+        "skip-layout",
+        Description = "Skip XeLaTeX height measurement and trace scoring, MMR ranking, exclusion sets, and budgets only.")]
+    public bool SkipLayout { get; set; }
+
+    [Option(
+        "format",
+        Description = "Output format: text or json (default: text).")]
+    public QueryOutputFormat? Format { get; set; }
+}
+
+public sealed class CvGenerationArguments : LatexRenderArgumentsBase
+{
+    [Option("config", Description = "Path to the JSON CV selection configuration.")]
+    public string Config { get; set; } = null!;
+
+    [Option("output-directory", Description = "Destination directory for the generated artifact.")]
+    public string OutputDirectory { get; set; } = ".";
+
+    [Option(
+        "output-format",
+        Description =
+            "Output format: tex uses the LaTeX renderer and publishes a compiled PDF; md publishes clean Markdown.")]
+    public CvOutputFormat OutputFormat { get; set; } = CvOutputFormat.Tex;
+
+    [Option(
+        "debug",
+        Description =
+            "Override --output-format and publish both clean and annotated Markdown without compiling a PDF.")]
+    public bool Debug { get; set; }
+
+    [Option("open", Description = "Select the generated artifact after a successful generation.")]
+    public bool Open { get; set; }
 }

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <ItemGroup>
+        <ProjectReference Include="..\..\src\FindJobHelper.Configuration.Json\FindJobHelper.Configuration.Json.csproj" />
         <ProjectReference Include="..\..\src\FindJobHelper.Generation\FindJobHelper.Generation.csproj" />
         <ProjectReference Include="..\..\src\FindJobHelper.Core\FindJobHelper.Core.csproj" />
     </ItemGroup>
