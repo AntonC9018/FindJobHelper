@@ -162,7 +162,6 @@ public static class CvGenerationPipeline
         var personalInfo = request.PersonalInfo is { } providedPersonalInfo
             ? ClonePersonalInfo(providedPersonalInfo)
             : serviceProvider.GetRequiredService<IOptions<PersonalInfoOptions>>().Value;
-        var profession = ResolveProfession(configuration, personalInfo);
         var artifactNameSuffix = generationKind == CvGenerationKind.Master
             ? "MasterResume"
             : string.Empty;
@@ -180,32 +179,10 @@ public static class CvGenerationPipeline
             });
         }
 
-        var location = new Location(City: personalInfo.City, Country: personalInfo.Country);
-        var currentModel = new CvDataModel
-        {
-            Name = new()
-            {
-                First = personalInfo.FirstName,
-                Last = personalInfo.LastName,
-            },
-            CategorizedInfoLists = CreateMetadataLists(
-                configuration,
-                personalInfo),
-            CategorizedInfos =
-            [
-                new(Category.Location, location.FormatInfo()),
-                new(Category.Email, personalInfo.Email),
-                new(Category.Phone, personalInfo.Phone),
-            ],
-            Profession = new(profession),
-            Languages = CreateDefaultLanguages(),
-            Location = location,
-            Summary = null,
-            SectionOrder = configuration.SectionOrder,
-            DocumentTitle = generationKind == CvGenerationKind.Master
-                ? new("Master Resume")
-                : new("Resume"),
-        };
+        var currentModel = CreateBaseCvDataModel(
+            configuration: configuration,
+            personalInfo: personalInfo,
+            isMaster: generationKind == CvGenerationKind.Master);
 
         if (generationKind == CvGenerationKind.Master)
         {
@@ -301,7 +278,42 @@ public static class CvGenerationPipeline
         Master,
     }
 
-    private static string ResolveTemplatePath(string? requestedTemplatePath)
+    internal static CvDataModel CreateBaseCvDataModel(
+        ICvDocumentConfiguration configuration,
+        PersonalInfoOptions personalInfo,
+        bool isMaster)
+    {
+        var profession = ResolveProfession(configuration, personalInfo);
+        var location = new Location(City: personalInfo.City, Country: personalInfo.Country);
+        var documentTitle = isMaster
+            ? new RegularString("Master Resume")
+            : new RegularString("Resume");
+        return new CvDataModel
+        {
+            Name = new()
+            {
+                First = personalInfo.FirstName,
+                Last = personalInfo.LastName,
+            },
+            CategorizedInfoLists = CreateMetadataLists(
+                configuration,
+                personalInfo),
+            CategorizedInfos =
+            [
+                new(Category.Location, location.FormatInfo()),
+                new(Category.Email, personalInfo.Email),
+                new(Category.Phone, personalInfo.Phone),
+            ],
+            Profession = new(profession),
+            Languages = CreateDefaultLanguages(),
+            Location = location,
+            Summary = null,
+            SectionOrder = configuration.SectionOrder,
+            DocumentTitle = documentTitle,
+        };
+    }
+
+    internal static string ResolveTemplatePath(string? requestedTemplatePath)
     {
         if (requestedTemplatePath is not null)
         {
@@ -369,7 +381,7 @@ public static class CvGenerationPipeline
         }
     }
 
-    private static ResolvedLatexFontConfiguration ResolveFonts(
+    internal static ResolvedLatexFontConfiguration ResolveFonts(
         LatexFontConfigurationValues? requestedFonts)
     {
         var families = requestedFonts?.Families
@@ -381,7 +393,7 @@ public static class CvGenerationPipeline
             environments: LatexFontConfigurationResolver.GetEnvironmentValues());
     }
 
-    private static PersonalInfoOptions ClonePersonalInfo(PersonalInfoOptions source)
+    internal static PersonalInfoOptions ClonePersonalInfo(PersonalInfoOptions source)
     {
         return new()
         {
@@ -788,7 +800,7 @@ public static class CvGenerationPipeline
         }
     }
 
-    private static LatexExecutionOptions CreateLatexExecutionOptions(
+    internal static LatexExecutionOptions CreateLatexExecutionOptions(
         ResolvedLatexFontConfiguration fontConfiguration)
     {
         // Keep this declaration synchronized with scripts/setup-latex.sh. A match

@@ -376,6 +376,12 @@
       "Anton.FindJobHelper.Configuration": {
         "type": "Project"
       },
+      "Anton.FindJobHelper.Configuration.Json": {
+        "type": "Project",
+        "dependencies": {
+          "Anton.FindJobHelper.Configuration": "[1.0.0, )"
+        }
+      },
       "Anton.FindJobHelper.Core": {
         "type": "Project",
         "dependencies": {
