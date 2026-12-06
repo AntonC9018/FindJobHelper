@@ -73,6 +73,21 @@ case "$(uname -s)" in
   *) printf '%s\n' 'This installer supports Linux and WSL only; native Windows is unsupported.' >&2; exit 1 ;;
 esac
 
+if [[ -e /etc/NIXOS ]]; then
+  nixos_message='NixOS detected: skipping TeX Live download. Install texlive.combined.scheme-full (or a TeX Live scheme with xelatex and latexmk) through your NixOS configuration.'
+  missing_commands=()
+  command -v xelatex >/dev/null 2>&1 || missing_commands+=(xelatex)
+  command -v latexmk >/dev/null 2>&1 || missing_commands+=(latexmk)
+  if ((${#missing_commands[@]} > 0)); then
+    printf '%s\n' "$nixos_message" >&2
+    printf 'Missing executable(s) on PATH: %s\n' "${missing_commands[*]}" >&2
+    exit 1
+  fi
+  printf '%s\n' "$nixos_message"
+  printf 'Found on PATH: xelatex (%s), latexmk (%s)\n' "$(command -v xelatex)" "$(command -v latexmk)"
+  exit 0
+fi
+
 require_command() {
   command -v "$1" >/dev/null 2>&1 || {
     printf 'Required host command is missing: %s\n' "$1" >&2
