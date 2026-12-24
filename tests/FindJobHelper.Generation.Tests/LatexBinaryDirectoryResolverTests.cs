@@ -68,14 +68,9 @@ public sealed class LatexBinaryDirectoryResolverTests
         Assert.Null(LatexBinaryDirectoryResolver.TryNormalizePathDirectory("\0"));
     }
 
-    [Fact]
+    [UnixFact]
     public void Resolve_SkipsUnrunnableLocalTeXLiveAndFallsBackToWorkingPath()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         using var workspace = new TempDirectoryScope();
         var localRoot = workspace.CreateSubdirectory("texlive");
         var brokenLocalBin = Path.Combine(localRoot, "bin", "x86_64-linux");
@@ -98,14 +93,9 @@ public sealed class LatexBinaryDirectoryResolverTests
         Assert.Equal(expected: workingExecutables.XeLatex, actual: result.Paths.XeLatex);
     }
 
-    [Fact]
+    [UnixFact]
     public void Resolve_SkipsFailingAndUnstartablePathCandidatesAndSelectsWorkingPathCandidate()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         using var workspace = new TempDirectoryScope();
         var missingLocalRoot = Path.Combine(workspace.RootPath, "missing-texlive");
         var unstartablePathDir = workspace.CreateSubdirectory("unstartable-path");
@@ -136,14 +126,9 @@ public sealed class LatexBinaryDirectoryResolverTests
         Assert.Equal(expected: workingExecutables.XeLatex, actual: result.Paths.XeLatex);
     }
 
-    [Fact]
+    [UnixFact]
     public void Resolve_SelectsWorkingLocalTeXLiveBeforePath()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         using var workspace = new TempDirectoryScope();
         var localRoot = workspace.CreateSubdirectory("texlive");
         var localBin = Path.Combine(localRoot, "bin", "x86_64-linux");
@@ -166,14 +151,9 @@ public sealed class LatexBinaryDirectoryResolverTests
         Assert.Equal(expected: localExecutables.XeLatex, actual: result.Paths.XeLatex);
     }
 
-    [Fact]
+    [UnixFact]
     public void Resolve_WhenAllDiscoveredCandidatesFailToRun_ThrowsWithSkippedCandidatesMessage()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         using var workspace = new TempDirectoryScope();
         var localRoot = workspace.CreateSubdirectory("texlive");
         var localBin = Path.Combine(localRoot, "bin", "x86_64-linux");
