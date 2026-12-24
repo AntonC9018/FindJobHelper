@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using FindJobHelper.CVGeneration;
 using FindJobHelper.Generation;
 
@@ -152,42 +154,115 @@ public sealed class LatexBinaryDirectoryResolverTests
     }
 
     [UnixFact]
-    public void Resolve_WhenAllDiscoveredCandidatesFailToRun_ThrowsWithSkippedCandidatesMessage()
+    public void Resolve_WhenAllDiscoveredCandidatesFailToRun_ReportsWhyEachWasSkipped()
     {
         using var workspace = new TempDirectoryScope();
         var localRoot = workspace.CreateSubdirectory("texlive");
         var localBin = Path.Combine(localRoot, "bin", "x86_64-linux");
-        CreateScriptCandidate(directory: localBin, exitCode: 1);
+        const string failingScript =
+            """
+            #!/bin/sh
+            echo ignored output
+            echo >&2
+            echo "Could not start dynamically linked executable" >&2
+            echo "second line" >&2
+            exit 127
+            """;
+        CreateXeLatexScriptCandidate(directory: localBin, scriptContents: failingScript);
 
-        var failingPathDir = workspace.CreateSubdirectory("failing-path");
-        CreateScriptCandidate(directory: failingPathDir, exitCode: 1);
+        var silentPathDir = workspace.CreateSubdirectory("silent-path");
+        CreateScriptCandidate(directory: silentPathDir, exitCode: 1);
 
+        var unstartablePathDir = workspace.CreateSubdirectory("unstartable-path");
+        CreateUnstartableCandidate(unstartablePathDir);
+
+        var combinedPath = string.Join(
+            separator: Path.PathSeparator,
+            silentPathDir,
+            unstartablePathDir);
         using var environment = new LatexEnvironmentScope();
         environment.SetAutomaticDiscovery(
             texLiveRoot: localRoot,
-            path: failingPathDir);
+            path: combinedPath);
 
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<LatexBinaryDirectoryResolutionException>(
             () => LatexBinaryDirectoryResolver.Resolve(commandLineDirectory: null));
 
-        var expectedLocalBin = Path.GetFullPath(localBin);
-        var expectedFailingPath = Path.GetFullPath(failingPathDir);
+        Assert.Null(exception.Directory);
+        Assert.Collection(
+            exception.SkippedCandidates,
+            candidate =>
+            {
+                Assert.Equal(expected: localBin, actual: candidate.Directory);
+                var expectedFailure = new XeLatexProbeFailure.NonzeroExit(
+                    ExitCode: 127,
+                    FirstErrorLine: "Could not start dynamically linked executable");
+                Assert.Equal(expected: expectedFailure, actual: candidate.Failure);
+            },
+            candidate =>
+            {
+                Assert.Equal(expected: silentPathDir, actual: candidate.Directory);
+                var expectedFailure = new XeLatexProbeFailure.NonzeroExit(
+                    ExitCode: 1,
+                    FirstErrorLine: null);
+                Assert.Equal(expected: expectedFailure, actual: candidate.Failure);
+            },
+            candidate =>
+            {
+                Assert.Equal(expected: unstartablePathDir, actual: candidate.Directory);
+                Assert.IsType<XeLatexProbeFailure.StartError>(candidate.Failure);
+            });
+
+        string[] expectedFragments =
+        [
+            "Candidate directories were skipped because xelatex failed to run: ",
+            $"{localBin} (exit code 127: Could not start dynamically linked executable); ",
+            $"{silentPathDir} (exit code 1); ",
+            $"{unstartablePathDir} (could not be run: ",
+        ];
+        Assert.All(expectedFragments, fragment => Assert.Contains(
+            expectedSubstring: fragment,
+            actualString: exception.Message,
+            StringComparison.Ordinal));
+    }
+
+    [UnixFact]
+    public async Task Resolve_WhenXeLatexHangs_KillsItAndReportsTheTimeout()
+    {
+        using var workspace = new TempDirectoryScope();
+        var missingLocalRoot = Path.Combine(workspace.RootPath, "missing-texlive");
+        var hangingPathDir = workspace.CreateSubdirectory("hanging-path");
+        var processIdFile = Path.Combine(workspace.RootPath, "pid");
+        var hangingScript =
+            $"""
+            #!/bin/sh
+            echo $$ > '{processIdFile}'
+            exec /bin/sleep 60
+            """;
+        CreateXeLatexScriptCandidate(directory: hangingPathDir, scriptContents: hangingScript);
+
+        using var environment = new LatexEnvironmentScope();
+        environment.SetAutomaticDiscovery(
+            texLiveRoot: missingLocalRoot,
+            path: hangingPathDir);
+
+        var timeout = TimeSpan.FromSeconds(2);
+        var exception = Assert.Throws<LatexBinaryDirectoryResolutionException>(
+            () => LatexBinaryDirectoryResolver.Resolve(
+                commandLineDirectory: null,
+                xelatexProbeTimeout: timeout));
+
+        var candidate = Assert.Single(exception.SkippedCandidates);
+        var expectedFailure = new XeLatexProbeFailure.TimedOut(timeout);
+        Assert.Equal(expected: expectedFailure, actual: candidate.Failure);
         Assert.Contains(
-            expectedSubstring: "Could not find one directory containing both latexmk and xelatex.",
+            expectedSubstring: $"{hangingPathDir} (timed out after 2 s)",
             actualString: exception.Message,
             StringComparison.Ordinal);
-        Assert.Contains(
-            expectedSubstring: "skipped because xelatex failed to run",
-            actualString: exception.Message,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            expectedSubstring: expectedLocalBin,
-            actualString: exception.Message,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            expectedSubstring: expectedFailingPath,
-            actualString: exception.Message,
-            StringComparison.Ordinal);
+
+        var processIdText = await File.ReadAllTextAsync(processIdFile);
+        var processId = int.Parse(processIdText, CultureInfo.InvariantCulture);
+        await AssertProcessExitsAsync(processId);
     }
 
     [Fact]
@@ -202,12 +277,26 @@ public sealed class LatexBinaryDirectoryResolverTests
             texLiveRoot: missingLocalRoot,
             path: emptyPathDir);
 
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<LatexBinaryDirectoryResolutionException>(
             () => LatexBinaryDirectoryResolver.Resolve(commandLineDirectory: null));
 
         Assert.Equal(
             expected: "Could not find one directory containing both latexmk and xelatex. Run scripts/setup-latex.sh or specify --latex-bin-directory.",
             actual: exception.Message);
+    }
+
+    private static async Task AssertProcessExitsAsync(int processId)
+    {
+        using var timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            await process.WaitForExitAsync(timeoutSource.Token);
+        }
+        catch (ArgumentException)
+        {
+            // GetProcessById reports an already exited process this way.
+        }
     }
 
     private static LatexExecutablePaths CreateVersionCheckingCandidate(string directory)

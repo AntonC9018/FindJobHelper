@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using FindJobHelper.CVGeneration;
 
 namespace FindJobHelper.Generation;
@@ -14,9 +12,14 @@ public static class LatexBinaryDirectoryResolver
     public const string EnvironmentVariable = "FINDJOBHELPER_LATEX_BIN_DIRECTORY";
     public const string TeXLiveRootEnvironmentVariable = "FINDJOBHELPER_TEXLIVE_ROOT";
     public const string TeXLiveYear = "2026";
-    private const int XeLatexProbeTimeoutMilliseconds = 10_000;
+    private static readonly TimeSpan XeLatexProbeTimeout = TimeSpan.FromSeconds(10);
 
-    public static ResolvedLatexExecutables Resolve(string? commandLineDirectory)
+    public static ResolvedLatexExecutables Resolve(string? commandLineDirectory) =>
+        Resolve(commandLineDirectory, XeLatexProbeTimeout);
+
+    internal static ResolvedLatexExecutables Resolve(
+        string? commandLineDirectory,
+        TimeSpan xelatexProbeTimeout)
     {
         if (!string.IsNullOrWhiteSpace(commandLineDirectory))
         {
@@ -29,20 +32,20 @@ public static class LatexBinaryDirectoryResolver
             return FromDirectory(selectionSource: EnvironmentVariable, directory: environmentDirectory);
         }
 
-        var skippedDirectories = new List<string>();
-        var localResult = TryResolveFromLocalTeXLive(skippedDirectories);
+        var discovery = new Discovery(xelatexProbeTimeout);
+        var localResult = TryResolveFromLocalTeXLive(discovery);
         if (localResult is not null)
         {
             return localResult;
         }
 
-        var pathResult = TryResolveFromPath(skippedDirectories);
+        var pathResult = TryResolveFromPath(discovery);
         if (pathResult is not null)
         {
             return pathResult;
         }
 
-        throw CreateUnresolvedDiscoveryException(skippedDirectories);
+        throw LatexBinaryDirectoryResolutionException.DiscoveryFailed(discovery.SkippedCandidates);
     }
 
     internal static string? TryNormalizePathDirectory(string directory)
@@ -60,8 +63,7 @@ public static class LatexBinaryDirectoryResolver
         }
     }
 
-    private static ResolvedLatexExecutables? TryResolveFromLocalTeXLive(
-        List<string> skippedDirectories)
+    private static ResolvedLatexExecutables? TryResolveFromLocalTeXLive(Discovery discovery)
     {
         var localRoot = ResolveLocalTeXLiveRoot();
         var binRoot = Path.Combine(localRoot, "bin");
@@ -75,10 +77,9 @@ public static class LatexBinaryDirectoryResolver
         foreach (var directory in candidateDirectories)
         {
             var fullDirectory = Path.GetFullPath(directory);
-            var result = TryResolveDiscoveredDirectory(
+            var result = discovery.TryResolve(
                 selectionSource: "default local TeX Live 2026 installation",
-                normalizedDirectory: fullDirectory,
-                skippedDirectories: skippedDirectories);
+                normalizedDirectory: fullDirectory);
             if (result is not null)
             {
                 return result;
@@ -106,8 +107,7 @@ public static class LatexBinaryDirectoryResolver
             TeXLiveYear);
     }
 
-    private static ResolvedLatexExecutables? TryResolveFromPath(
-        List<string> skippedDirectories)
+    private static ResolvedLatexExecutables? TryResolveFromPath(Discovery discovery)
     {
         var pathVariable = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         var pathDirectories = pathVariable.Split(
@@ -121,10 +121,9 @@ public static class LatexBinaryDirectoryResolver
                 continue;
             }
 
-            var result = TryResolveDiscoveredDirectory(
+            var result = discovery.TryResolve(
                 selectionSource: "PATH environment variable",
-                normalizedDirectory: fullDirectory,
-                skippedDirectories: skippedDirectories);
+                normalizedDirectory: fullDirectory);
             if (result is not null)
             {
                 return result;
@@ -134,146 +133,33 @@ public static class LatexBinaryDirectoryResolver
         return null;
     }
 
-    private static ResolvedLatexExecutables? TryResolveDiscoveredDirectory(
-        string selectionSource,
-        string normalizedDirectory,
-        List<string> skippedDirectories)
+    private sealed class Discovery(TimeSpan xelatexProbeTimeout)
     {
-        var result = TryResolveFromDirectory(
-            selectionSource: selectionSource,
-            normalizedDirectory: normalizedDirectory);
-        if (result is null)
-        {
-            return null;
-        }
+        private readonly List<SkippedLatexCandidate> _skippedCandidates = [];
 
-        if (!IsXeLatexRunnable(result.Paths.XeLatex))
-        {
-            skippedDirectories.Add(normalizedDirectory);
-            return null;
-        }
+        public IReadOnlyList<SkippedLatexCandidate> SkippedCandidates => _skippedCandidates;
 
-        return result;
-    }
-
-    private static bool IsXeLatexRunnable(string xelatexPath)
-    {
-        try
+        public ResolvedLatexExecutables? TryResolve(
+            string selectionSource,
+            string normalizedDirectory)
         {
-            var startInfo = new ProcessStartInfo
+            var result = TryResolveFromDirectory(
+                selectionSource: selectionSource,
+                normalizedDirectory: normalizedDirectory);
+            if (result is null)
             {
-                FileName = xelatexPath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            startInfo.ArgumentList.Add("--version");
-
-            using var process = Process.Start(startInfo);
-            if (process is null)
-            {
-                return false;
+                return null;
             }
 
-            process.OutputDataReceived += static (_, _) => { };
-            process.ErrorDataReceived += static (_, _) => { };
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            TryCloseStandardInput(process);
-
-            if (!process.WaitForExit(XeLatexProbeTimeoutMilliseconds))
+            var failure = XeLatexProbe.Run(result.Paths.XeLatex, xelatexProbeTimeout);
+            if (failure is not null)
             {
-                TryKillProcess(process);
-                return false;
+                _skippedCandidates.Add(new(normalizedDirectory, failure));
+                return null;
             }
 
-            if (process.ExitCode == 0)
-            {
-                return true;
-            }
-
-            return false;
+            return result;
         }
-        catch (Exception exception) when (IsProcessProbeFailure(exception))
-        {
-            return false;
-        }
-    }
-
-    private static bool IsProcessProbeFailure(Exception exception)
-    {
-        if (exception is Win32Exception)
-        {
-            return true;
-        }
-        if (exception is IOException)
-        {
-            return true;
-        }
-        if (exception is InvalidOperationException)
-        {
-            return true;
-        }
-        if (exception is UnauthorizedAccessException)
-        {
-            return true;
-        }
-        if (exception is NotSupportedException)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static void TryCloseStandardInput(Process process)
-    {
-        try
-        {
-            process.StandardInput.Close();
-        }
-        catch (Exception exception) when (
-            exception is IOException
-                or InvalidOperationException)
-        {
-        }
-    }
-
-    private static void TryKillProcess(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (AggregateException)
-        {
-        }
-        catch (Exception exception) when (IsProcessProbeFailure(exception))
-        {
-        }
-    }
-
-    private static InvalidOperationException CreateUnresolvedDiscoveryException(
-        IReadOnlyList<string> skippedDirectories)
-    {
-        const string baseMessage =
-            "Could not find one directory containing both latexmk and xelatex.";
-        const string guidance =
-            "Run scripts/setup-latex.sh or specify --latex-bin-directory.";
-        if (skippedDirectories.Count == 0)
-        {
-            var message = $"{baseMessage} {guidance}";
-            return new(message);
-        }
-
-        var distinctDirectories = skippedDirectories
-            .Distinct(StringComparer.Ordinal);
-        var formattedDirectories = string.Join(separator: ", ", values: distinctDirectories);
-        var skippedMessage =
-            $"{baseMessage} Candidate directories were skipped because xelatex failed to run ({formattedDirectories}). {guidance}";
-        return new(skippedMessage);
     }
 
     private static ResolvedLatexExecutables FromDirectory(
@@ -341,21 +227,29 @@ public static class LatexBinaryDirectoryResolver
     }
 }
 
+internal sealed record SkippedLatexCandidate(string Directory, XeLatexProbeFailure Failure);
+
 internal sealed class LatexBinaryDirectoryResolutionException : InvalidOperationException
 {
     private LatexBinaryDirectoryResolutionException(
         string message,
         string selectionSource,
-        string directory)
+        string? directory,
+        IReadOnlyList<SkippedLatexCandidate> skippedCandidates)
         : base(message)
     {
         SelectionSource = selectionSource;
         Directory = directory;
+        SkippedCandidates = skippedCandidates;
     }
 
     public string SelectionSource { get; }
 
-    public string Directory { get; }
+    /// <summary><see langword="null"/> when automatic discovery found no directory.</summary>
+    public string? Directory { get; }
+
+    /// <summary>Directories that automatic discovery rejected, in probing order.</summary>
+    public IReadOnlyList<SkippedLatexCandidate> SkippedCandidates { get; }
 
     public static LatexBinaryDirectoryResolutionException InvalidDirectory(
         string selectionSource,
@@ -366,7 +260,8 @@ internal sealed class LatexBinaryDirectoryResolutionException : InvalidOperation
         return new(
             message: message,
             selectionSource: selectionSource,
-            directory: directory);
+            directory: directory,
+            skippedCandidates: []);
     }
 
     public static LatexBinaryDirectoryResolutionException MissingExecutables(
@@ -378,6 +273,31 @@ internal sealed class LatexBinaryDirectoryResolutionException : InvalidOperation
         return new(
             message: message,
             selectionSource: selectionSource,
-            directory: directory);
+            directory: directory,
+            skippedCandidates: []);
+    }
+
+    public static LatexBinaryDirectoryResolutionException DiscoveryFailed(
+        IReadOnlyList<SkippedLatexCandidate> skippedCandidates)
+    {
+        const string baseMessage =
+            "Could not find one directory containing both latexmk and xelatex.";
+        const string guidance =
+            "Run scripts/setup-latex.sh or specify --latex-bin-directory.";
+        var message = $"{baseMessage} {guidance}";
+        if (skippedCandidates.Count > 0)
+        {
+            var descriptions = skippedCandidates.Select(static candidate =>
+                $"{candidate.Directory} ({candidate.Failure.Description})");
+            var formattedCandidates = string.Join(separator: "; ", values: descriptions);
+            message =
+                $"{baseMessage} Candidate directories were skipped because xelatex failed to run: {formattedCandidates}. {guidance}";
+        }
+
+        return new(
+            message: message,
+            selectionSource: "automatic discovery",
+            directory: null,
+            skippedCandidates: skippedCandidates);
     }
 }
