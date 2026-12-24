@@ -35,6 +35,7 @@ font_root="${FINDJOBHELPER_FONT_ROOT:-$default_font_root}"
 custom_font_root=0
 [[ -z "${FINDJOBHELPER_FONT_ROOT:-}" ]] || custom_font_root=1
 packages=(babel-romanian xifthen ifmtarg moresize zref needspace multirow wrapfig varwidth environ)
+font_families=('Liberation Serif' 'Liberation Sans' 'Liberation Mono')
 temporary_directories=()
 
 cleanup() {
@@ -141,14 +142,100 @@ check_installation() {
   "$bin_directory/xelatex" --version >/dev/null
   local package
   for package in "${packages[@]}"; do verify_package "$bin_directory/tlmgr" "$package"; done
-  verify_font 'Liberation Serif'
-  verify_font 'Liberation Sans'
-  verify_font 'Liberation Mono'
+  local family
+  for family in "${font_families[@]}"; do verify_font "$family"; done
   printf 'TeX Live root: %s\n' "$install_root"
   printf 'TeX Live platform: %s\n' "${bin_directory##*/}"
   printf 'LaTeX binary directory: %s\n' "$bin_directory"
   printf "Current-session PATH: export PATH='%s':\$PATH\n" "$bin_directory"
 }
+
+# Mirrors LatexBinaryDirectoryResolver: the first PATH directory holding both
+# executables whose xelatex runs.
+find_nixos_bin_directory() {
+  local directory error
+  local -a path_directories
+  IFS=: read -ra path_directories <<<"$PATH"
+  for directory in "${path_directories[@]}"; do
+    [[ -n "$directory" && -f "$directory/latexmk" && -f "$directory/xelatex" ]] || continue
+    if error=$("$directory/xelatex" --version 2>&1 >/dev/null); then
+      printf '%s\n' "$directory"
+      return 0
+    fi
+    printf 'Skipping %s because xelatex --version failed: %s\n' "$directory" "${error%%$'\n'*}" >&2
+  done
+  return 1
+}
+
+verify_nixos_package() {
+  local kpsewhich=$1 package=$2 file
+  case "$package" in
+    babel-romanian) file=romanian.ldf ;;
+    zref) file=zref-lastpage.sty ;;
+    *) file=$package.sty ;;
+  esac
+  "$kpsewhich" "$file" >/dev/null || {
+    printf 'Required TeX Live package is missing: %s (%s)\n' "$package" "$file" >&2
+    return 1
+  }
+}
+
+print_nixos_guidance() {
+  cat <<EOF
+On NixOS this script only checks the installation. Add the following to your
+NixOS configuration, rebuild, and run the script again:
+
+  environment.systemPackages = with pkgs; [
+    fontconfig
+    (texliveSmall.withPackages (ps: with ps; [
+      latexmk ${packages[*]}
+    ]))
+  ];
+  fonts.packages = [ pkgs.liberation_ttf ];
+EOF
+}
+
+check_nixos_installation() {
+  if [[ "$install_root" != "$default_root" ]] || ((custom_font_root)); then
+    printf '%s\n' 'Installation and font roots are unsupported on NixOS, where TeX Live and fonts come from the NixOS configuration.' >&2
+    printf '%s\n' 'Drop --install-root and --font-root, and unset FINDJOBHELPER_TEXLIVE_ROOT and FINDJOBHELPER_FONT_ROOT.' >&2
+    exit 2
+  fi
+
+  local bin_directory package family failed=0
+  bin_directory=$(find_nixos_bin_directory) || {
+    printf '%s\n' 'No PATH directory contains both latexmk and a working xelatex.' >&2
+    print_nixos_guidance >&2
+    exit 1
+  }
+  "$bin_directory/latexmk" --version >/dev/null || {
+    printf 'Required executable does not run: %s\n' "$bin_directory/latexmk" >&2
+    failed=1
+  }
+  if (require_command "$bin_directory/kpsewhich"); then
+    for package in "${packages[@]}"; do
+      verify_nixos_package "$bin_directory/kpsewhich" "$package" || failed=1
+    done
+  else
+    failed=1
+  fi
+  if (require_command fc-match); then
+    for family in "${font_families[@]}"; do verify_font "$family" || failed=1; done
+  else
+    failed=1
+  fi
+  if ((failed)); then
+    print_nixos_guidance >&2
+    exit 1
+  fi
+  printf 'NixOS: TeX Live and the required fonts are available.\n'
+  printf 'LaTeX binary directory: %s\n' "$bin_directory"
+}
+
+if [[ -e /etc/NIXOS ]]; then
+  check_nixos_installation
+  exit 0
+fi
 
 if ((check_only)); then
   activate_custom_fontconfig

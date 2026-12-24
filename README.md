@@ -15,7 +15,8 @@ dotnet test FindJobHelper.slnx
 The toolchain and Liberation fonts are installed beneath the ignored `.tools/`
 directory. Test assemblies discover that installation automatically. Without it,
 tests that render or measure LaTeX fail; tests that do not use LaTeX remain
-available.
+available. On NixOS, the script only checks the TeX Live and fonts provided by
+your NixOS configuration, and the tests use those.
 
 ## Usage
 
@@ -191,6 +192,13 @@ Useful `trace` flags: `--config`, `--experience`, `--tag` (repeatable),
    ```
    
    > The installation script has only been tested on Ubuntu.
+
+   On NixOS, the script installs nothing and creates no file to source.
+   It only checks that a working TeX Live and the fonts are available,
+   and prints what to add to your NixOS configuration if they are not:
+   ```bash
+   ./scripts/setup-latex.sh --check
+   ```
 
 3. Inspect and edit the experience database at `src/FindJobWorkspace.Provider/ExperienceDatabaseProvider.cs`.
    Inspect and edit the run script (`run.sh` or `run.ps1`)
