@@ -135,6 +135,7 @@ public static class LatexBinaryDirectoryResolver
 
     private sealed class Discovery(TimeSpan xelatexProbeTimeout)
     {
+        private readonly HashSet<string> _visitedDirectories = CreateDirectorySet();
         private readonly List<SkippedLatexCandidate> _skippedCandidates = [];
 
         public IReadOnlyList<SkippedLatexCandidate> SkippedCandidates => _skippedCandidates;
@@ -143,9 +144,15 @@ public static class LatexBinaryDirectoryResolver
             string selectionSource,
             string normalizedDirectory)
         {
+            var directory = Path.TrimEndingDirectorySeparator(normalizedDirectory);
+            if (!_visitedDirectories.Add(directory))
+            {
+                return null;
+            }
+
             var result = TryResolveFromDirectory(
                 selectionSource: selectionSource,
-                normalizedDirectory: normalizedDirectory);
+                normalizedDirectory: directory);
             if (result is null)
             {
                 return null;
@@ -154,11 +161,21 @@ public static class LatexBinaryDirectoryResolver
             var failure = XeLatexProbe.Run(result.Paths.XeLatex, xelatexProbeTimeout);
             if (failure is not null)
             {
-                _skippedCandidates.Add(new(normalizedDirectory, failure));
+                _skippedCandidates.Add(new(directory, failure));
                 return null;
             }
 
             return result;
+        }
+
+        private static HashSet<string> CreateDirectorySet()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return new(StringComparer.OrdinalIgnoreCase);
+            }
+
+            return new(StringComparer.Ordinal);
         }
     }
 

@@ -265,6 +265,38 @@ public sealed class LatexBinaryDirectoryResolverTests
         await AssertProcessExitsAsync(processId);
     }
 
+    [UnixFact]
+    public void Resolve_ProbesRepeatedDirectoriesOnce()
+    {
+        using var workspace = new TempDirectoryScope();
+        var localRoot = workspace.CreateSubdirectory("texlive");
+        var localBin = Path.Combine(localRoot, "bin", "x86_64-linux");
+        var probeLog = Path.Combine(workspace.RootPath, "probes");
+        var loggingScript =
+            $"""
+            #!/bin/sh
+            echo probed >> '{probeLog}'
+            exit 1
+            """;
+        CreateXeLatexScriptCandidate(directory: localBin, scriptContents: loggingScript);
+
+        var repeatedPath = string.Join(
+            separator: Path.PathSeparator,
+            localBin,
+            $"{localBin}/",
+            localBin);
+        using var environment = new LatexEnvironmentScope();
+        environment.SetAutomaticDiscovery(
+            texLiveRoot: localRoot,
+            path: repeatedPath);
+
+        var exception = Assert.Throws<LatexBinaryDirectoryResolutionException>(
+            () => LatexBinaryDirectoryResolver.Resolve(commandLineDirectory: null));
+
+        Assert.Single(exception.SkippedCandidates);
+        Assert.Single(File.ReadAllLines(probeLog));
+    }
+
     [Fact]
     public void Resolve_WhenNoCandidatesExist_ThrowsWithoutSkippedMessage()
     {
